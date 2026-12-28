@@ -5,10 +5,11 @@
 //   node tools/puzzles.mjs start 2027-01-15  lock 1 goes up at 00:00 UTC that day, then one a day
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
+import { gamesFile } from '../src/games.js';
 import { fits, report, sealNote, solutions } from '../src/puzzle.js';
 
-const FILE = new URL('../puzzles/puzzles.json', import.meta.url);
-const notes = readFileSync(new URL('../puzzles/notes.txt', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean);
+const FILE = gamesFile('puzzles.json');
+const notes = readFileSync(gamesFile('notes.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
 const data = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : { start: null, puzzles: [] };
 
 const newCode = () => {

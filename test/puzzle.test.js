@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fits, openNote, readPuzzle, report, sealNote, solutions } from '../src/puzzle.js';
+import { gamesFile, readGames } from '../src/games.js';
 import { puzzleFor } from '../server.js';
 
-const file = JSON.parse(readFileSync(new URL('../puzzles/puzzles.json', import.meta.url)));
-const notes = readFileSync(new URL('../puzzles/notes.txt', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean);
+const file = readGames('puzzles.json');
+const notes = readFileSync(gamesFile('notes.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
 
 test('a report counts digits in place and digits misplaced', () => {
   assert.deepEqual(report('12345', '12345'), [5, 0]);

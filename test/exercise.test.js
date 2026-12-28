@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readGames } from '../src/games.js';
 import { clearKeyOf, computeRank, openStage, rosterProof, sealStage, validHandle } from '../src/exercise.js';
 
 test('exercise stage opens only with the normalized answer', () => {
@@ -32,7 +32,7 @@ test('service record rank progresses with locks, exercises, and streaks', () => 
 });
 
 test('bundled exercises.json is well-formed', () => {
-  const data = JSON.parse(readFileSync(new URL('../puzzles/exercises.json', import.meta.url)));
+  const data = readGames('exercises.json');
   assert.ok(Array.isArray(data.exercises) && data.exercises.length >= 1);
   for (const ex of data.exercises) {
     assert.ok(ex.id && ex.title && ex.clearKey && Array.isArray(ex.stages) && ex.stages.length === 3);

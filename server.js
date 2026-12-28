@@ -7,6 +7,7 @@ import { createHolds, createLimits, parseProxies, visitorAddress } from './limit
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint, seal } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
 import { packSlot, slotSize } from './src/feed.js';
+import { readGames } from './src/games.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, verifyPow } from './src/pow.js';
 
 const KEEP_SLOTS = (24 * 3600) / SLOT_SECONDS;
@@ -344,8 +345,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const powBits = whole('POW_BITS', DEFAULT_POW_BITS, POW_BITS_MAX);
   const share = whole('SHARED_VISITORS', 1, 100) || 1;
-  const puzzles = JSON.parse(readFileSync(new URL('./puzzles/puzzles.json', import.meta.url)));
-  const { exercises } = JSON.parse(readFileSync(new URL('./puzzles/exercises.json', import.meta.url)));
+  const puzzles = readGames('puzzles.json');
+  const { exercises } = readGames('exercises.json');
   // Without a public name this is somebody's own PC, so show every lock for checking.
   createServer(station, { proxies: parseProxies(PROXIES), hosts: parseHosts(HOSTNAMES), puzzles, exercises, powBits, share, review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
 }

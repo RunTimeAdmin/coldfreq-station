@@ -118,6 +118,7 @@ The station reads these environment variables when it starts.
 | `HOSTNAMES` | none | Public names it answers to, separated by commas. Without one the page shows every lock, for checking. |
 | `PROXIES` | none | Addresses or ranges of your own proxies, separated by commas |
 | `POW_BITS` | `15` | Proof of work for each message, from 0 to 20 |
+| `GAMES` | `puzzles` | The folder with your locks and exercises. The lock tool and the tests use it too. With Docker, change the two `puzzles` mounts instead. |
 | `SHARED_VISITORS` | `1` | Multiplies every limit, up to 100, for a station whose visitors share one address, as they do over Tor |
 
 Behind a proxy, set `PROXIES`, or every visitor looks like the proxy and shares one set of limits. The station prints a warning when that happens. The proxy has to add the visitor's address to `X-Forwarded-For`.
