@@ -48,6 +48,7 @@ let unsure = false;    // last came from our own clock after an unlock, and the 
 let lost = false;
 let scanning = '';
 const recent = new Map(); // slot -> { groups, mine, silent, raw }
+const unseen = new Set(); // ids of messages that came in and aren't on the page yet
 const sent = new Set();   // fingerprints of our own packets waiting to air
 
 const now = () => (Date.now() + clockSkew) / 1000;
@@ -211,6 +212,7 @@ function receive(slot, packet, got) {
     const from = proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
     opened = [{ slot, id, text, ...(from && { from }) }, ...opened].sort((a, b) => b.slot - a.slot);
     found = true;
+    unseen.add(id);
   }
   return mine;
 }
@@ -430,10 +432,47 @@ function restoreInboxTyping(saved) {
   }
 }
 
+// ---- alerts, for when the page is open but out of sight
+
+const canAlert = typeof Notification !== 'undefined';
+const alertsOn = () => canAlert && store.get('alerts') === true && Notification.permission === 'granted';
+const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to messages'; };
+
+// Never give this an icon, image or sound. The browser would fetch it as a message opens, which tells the station which broadcast was ours.
+function showAlert(body) {
+  const alert = new Notification('ColdFreq', { body, tag: 'coldfreq' });
+  alert.onclick = () => { window.focus(); alert.close(); };
+}
+
+// Says that something came, and nothing about what or who. It can show on a locked screen.
+function alertAway() {
+  if (!alertsOn() || (!document.hidden && document.hasFocus())) return;
+  try { showAlert('A message arrived. Open the ColdFreq tab to read it.'); } catch { /* the browser changed its mind, and the message is on the page anyway */ }
+}
+
+$('alerts').onclick = async () => {
+  if (alertsOn()) {
+    store.drop('alerts');
+    drawAlerts();
+    return note('sign-note', 'Alerts are off.');
+  }
+  const answer = await Notification.requestPermission();
+  if (answer !== 'granted') return note('sign-note', answer === 'denied' ? "Your browser is blocking alerts from this page. Allow notifications for it in the browser's settings, then try again." : 'Alerts are still off.');
+  try {
+    showAlert('Alerts are on. This is what one looks like.'); // phones allow alerts, then refuse to show one
+    store.set('alerts', true);
+  } catch {
+    return note('sign-note', "This browser can't show alerts from a page.");
+  }
+  drawAlerts();
+  note('sign-note', 'Alerts are on. They only work while this tab is open and unlocked, and never show the message or who sent it.');
+};
+
 function drawInbox() {
   const active = document.activeElement; // read before anything is hidden, which would lose it
   const show = opened.filter((m) => !held(m.slot));
   shown = show.map((m) => m.id);
+  if (shown.filter((id) => unseen.delete(id)).length) alertAway();
   $('erase-all').hidden = show.length < 2;
   $('inbox-section').hidden = !show.length;
   const signature = JSON.stringify([show.map((m) => [m.id, senderOf(m)]), [...unlockedDrops.keys()]]);
@@ -575,6 +614,7 @@ function useSeed(seed) {
   if ($('self2')) $('self2').hidden = false;
   drawContacts();
   $('sign').textContent = me.sign;
+  drawAlerts();
 }
 
 // Each unlock does this again, which puts us back if a full list dropped us.
@@ -741,7 +781,7 @@ const burn = () => {
   burned = true;    // nor an unlock
   setWorkerKey(null);
   stopWorkers();
-  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked']) store.drop(k);
+  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts']) store.drop(k);
   location.reload();
 };
 $('burn').onclick = $('burn-locked').onclick = burn;
