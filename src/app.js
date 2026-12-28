@@ -8,6 +8,7 @@ import { startExercise } from './exercise-view.js';
 import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
+import { BACKUP_MAX, makeBackup, openBackup } from './backup.js';
 import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVolume, startRadio, stopRadio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -87,7 +88,8 @@ async function readBytes(res, max) {
   return all;
 }
 
-const writeVault = (using) => store.set('vault', closeVault(using, { seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts }));
+const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts });
+const writeVault = (using) => store.set('vault', closeVault(using, vaultData()));
 
 const NO_SPACE = "This browser is out of space, so new messages aren't being saved. Erase some to make room.";
 function saveVault() {
@@ -631,7 +633,7 @@ function choosePassphrase(next) {
 
 $('make').onclick = () => choosePassphrase({ seed: c.newSeed(), inbox: [], erased: [], done: "Call sign ready. Click 'Use mine' in Transmit to send yourself a live test broadcast." });
 
-for (const id of ['pass', 'pass-again', 'unlock-pass', 'old-pass', 'new-pass', 'new-pass-again', 'code']) $(id).maxLength = PASS_MAX;
+for (const id of ['pass', 'pass-again', 'unlock-pass', 'backup-pass', 'old-pass', 'new-pass', 'new-pass-again', 'code']) $(id).maxLength = PASS_MAX;
 
 function passProblem(pass, again) {
   if ([...pass].length < PASS_MIN) return `Use at least ${PASS_MIN} characters. Four random words work well.`;
@@ -643,7 +645,7 @@ $('choose').onsubmit = async (e) => {
   const pass = $('pass').value;
   const problem = passProblem(pass, $('pass-again').value);
   if (problem) return note('sign-note', problem);
-  if (store.get('vault') && !confirm("This replaces the locked call sign in this browser, along with its contacts and saved messages. Continue?")) return;
+  if (store.get('vault') && !confirm(REPLACES)) return;
   $('choose-button').disabled = true;
   note('sign-note', 'Locking your key');
   try {
@@ -708,6 +710,40 @@ $('restore').onsubmit = (e) => {
   note('sign-note', `This key is for ${c.callSign(c.keysFromSeed(seed).publicKey)}.${checked ? '' : " If that isn't your call sign, reload and check the key for typos."}`);
 };
 
+const REPLACES = 'This replaces the locked call sign in this browser, along with its contacts and saved messages. Continue?';
+$('restore-file').onsubmit = async (e) => {
+  e.preventDefault();
+  const file = $('backup-file').files[0];
+  if (!file) return note('sign-note', 'Choose your backup file first.');
+  $('restore-file-button').disabled = true;
+  note('sign-note', 'Opening your backup');
+  let got;
+  try {
+    got = file.size > BACKUP_MAX ? 'not a backup' : await openBackup($('backup-pass').value, await file.text());
+    if (burned || me) return; // deleted or made another way while we were working
+    if (got === 'not a backup') return note('sign-note', "That isn't a ColdFreq backup file.");
+    if (!got) return note('sign-note', "That passphrase didn't open the file. Use the one you had when you saved it. If you're sure it's right, the file is damaged.");
+    if (store.get('vault') && !confirm(REPLACES)) return note('sign-note', '');
+    store.drop('checked'); // so a scan cut short by a reload starts over
+    store.set('vault', closeVault(got.lock, got.data));
+    lock = got.lock;
+    ({ inbox: opened, erased, contacts } = got.data);
+  } catch {
+    return note('sign-note', "This browser couldn't open or save your backup, so nothing was changed. Free up some space or memory and try again.");
+  } finally {
+    $('restore-file-button').disabled = false;
+  }
+  for (const old of ['seed', 'inbox', 'erased']) store.drop(old); // unprotected copies from the first version
+  $('restore-file').reset();
+  pending = null;
+  useSeed(readRecoveryKey(got.data.seed).seed);
+  moveFocus($('sign-title'), $('restore-file'));
+  keepKeys(invited);
+  rescan = slotNow() - KEEP; // look through everything the station still has
+  drawInbox();
+  if (await register()) note('sign-note', 'Welcome back. Your contacts and saved messages came with you.');
+};
+
 async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); note('sign-note', done); }
   catch { note('sign-note', `Couldn't copy. Select this and copy it by hand: ${text}`); }
@@ -722,6 +758,13 @@ $('backup').onclick = () => {
   $('backup-key').textContent = reveal ? recoveryKey(me.seed) : '';
   $('backup').textContent = reveal ? 'Hide recovery key' : 'Show recovery key';
   $('backup').setAttribute('aria-expanded', String(reveal));
+};
+
+$('save-backup').onclick = () => {
+  const url = URL.createObjectURL(new Blob([makeBackup(lock, vaultData())], { type: 'application/json' }));
+  Object.assign(document.createElement('a'), { href: url, download: `coldfreq-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  note('sign-note', "Backup file saved to your downloads. It opens with the passphrase you use now, even if you change it later. Save a new one when you add contacts.");
 };
 
 document.addEventListener('visibilitychange', () => {
@@ -781,7 +824,7 @@ $('lock-now').onclick = () => {
 
 let burned = false;
 const burn = () => {
-  if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but not the contacts.")) return;
+  if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but only a backup file brings back the contacts.")) return;
   dropKeys();
   burned = true; // an unlock still running must not save anything again either
   for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts']) store.drop(k);

@@ -1199,8 +1199,8 @@ textarea { resize: vertical; display: block; }
 }
 #code-help { margin: .25rem 0 .75rem; font-size: .9rem; color: var(--soft); }
 
-#change { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--bezel); }
-#choose input, #unlock input, #change input { margin-bottom: .9rem; }
+#change, #restore-file { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--bezel); }
+#choose input, #unlock input, #change input, #restore-file input { margin-bottom: .9rem; }
 details { margin-top: 1.15rem; color: var(--soft); }
 summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 0; }
 details form { display: grid; gap: .55rem; justify-items: start; padding-top: .5rem; }

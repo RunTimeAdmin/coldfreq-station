@@ -1,0 +1,55 @@
+// The backup file: everything the vault holds, locked with the passphrase in use when it was saved.
+import { hexToBytes } from '@noble/hashes/utils.js';
+import { PUBLIC_KEY_SIZE, callSign, normalizeCallSign, seal } from './crypto.js';
+import { readRecoveryKey } from './recovery.js';
+import { closeVault, openVault } from './vault.js';
+
+export const BACKUP_MAX = 20e6; // bytes. Browsers keep about 5 MB for a site, so a real one is far smaller.
+const FORMAT = 'coldfreq-backup-1';
+
+export const makeBackup = (lock, data) => JSON.stringify({ format: FORMAT, ...closeVault(lock, data) });
+
+// Returns { lock, data }, 'not a backup' for some other file, or null if the passphrase is wrong or the file is damaged.
+export async function openBackup(pass, text) {
+  let file;
+  try { file = JSON.parse(text); } catch { return 'not a backup'; }
+  if (file?.format !== FORMAT) return 'not a backup';
+  const found = await openVault(pass, file);
+  const data = found && clean(found.data);
+  return data && { lock: found.lock, data };
+}
+
+// Someone could hand out a file they made along with its passphrase, so take only what the page would have written itself.
+function clean(data) {
+  const seed = readRecoveryKey(data?.seed ?? '');
+  if (!seed || ![data.inbox, data.erased, data.contacts].every(Array.isArray)) return null;
+  const isText = (x) => typeof x === 'string';
+  const isMessage = (m) => Number.isSafeInteger(m?.slot) && m.slot >= 0 && m.slot < 2 ** 32 && isText(m.id);
+  const names = new Set(), signs = new Set();
+  return {
+    seed: data.seed,
+    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, from }) => ({ slot, id, text, ...(isText(from) && { from }) })),
+    erased: data.erased.filter(isMessage).map(({ slot, id }) => ({ slot, id })),
+    contacts: data.contacts.flatMap((x) => {
+      if (!isText(x?.name) || !x.name || !isText(x.sign) || normalizeCallSign(x.sign) !== x.sign) return [];
+      const name = x.name.toLowerCase();
+      if (names.has(name) || signs.has(x.sign)) return [];
+      names.add(name);
+      signs.add(x.sign);
+      return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }) }];
+    }),
+  };
+}
+
+// A key that isn't the contact's own would send their messages to someone else. One that can't be sealed to would break sending.
+function belongs(key, sign) {
+  if (typeof key !== 'string' || key.length !== PUBLIC_KEY_SIZE * 2) return false;
+  try {
+    const bytes = hexToBytes(key);
+    if (callSign(bytes) !== sign) return false;
+    seal(bytes, '');
+    return true;
+  } catch {
+    return false;
+  }
+}
