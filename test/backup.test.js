@@ -57,7 +57,10 @@ test('saving on one device and restoring on another brings everything back', asy
     document.createElement = (tag) => Object.assign(create(tag), { click() { blob.name = this.download; } });
     page.$('unlock-pass').value = PASS;
     await page.$('unlock').submit();
+    const later = globalThis.setTimeout;
+    globalThis.setTimeout = (...args) => later(...args).unref(); // or the test waits a minute for the download link to be dropped
     page.$('save-backup').onclick();
+    globalThis.setTimeout = later;
     assert.match(blob.name, /^coldfreq-backup-\d{4}-\d\d-\d\d\.json$/);
     page.close();
   } finally { URL.createObjectURL = make; }
