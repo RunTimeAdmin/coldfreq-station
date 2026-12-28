@@ -1,0 +1,22 @@
+# Opens a pull request when something we pin has a newer version.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Docker images get no security alerts, so this weekly check is the only notice.
+  - package-ecosystem: docker
+    directories: [/deploy, /deploy/tor]
+    schedule:
+      interval: weekly
+    ignore:
+      # Node 22 gets security fixes until 2027-04-30. Moving to the next one is a decision, not a routine update.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
