@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!server.js
+!limits.js
+!src
+!public
+!puzzles/puzzles.json
+!puzzles/exercises.json
+!deploy/keys.js
+!deploy/roster.js

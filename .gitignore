@@ -1,0 +1,9 @@
+node_modules/
+data/
+dist/
+public/app.js
+public/worker.js
+.env
+.env.*
+*.pem
+*.key

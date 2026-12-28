@@ -1,0 +1,1282 @@
+import * as c from './crypto.js';
+import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
+import { readFeed } from './feed.js';
+import { moveFocus } from './focus.js';
+import { startPuzzle } from './puzzle-view.js';
+import { startExercise } from './exercise-view.js';
+import { TWO_PERSON_OVERHEAD, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
+import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
+import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
+import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVolume, startRadio, stopRadio } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const STATION = document.documentElement.dataset.station ?? ''; // set in the extension, which isn't served by the station
+const KEEP = (24 * 3600) / c.SLOT_SECONDS;
+const LOG_ROWS = 10;
+const INTRO_EVERY = 10; // slots
+const FEED_MAX = 3e6;     // bytes. Enough headroom for 100 slots at 10 x 2,138-byte packets.
+const KEYS_MAX = 10e6;
+const CLOCK_SLACK = 5 * 60_000;
+// Holds the locked vault and the last slot checked. Nothing readable goes in here.
+const store = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(`ns-${k}`)); } catch { return null; } },
+  set: (k, v) => localStorage.setItem(`ns-${k}`, JSON.stringify(v)),
+  drop: (k) => localStorage.removeItem(`ns-${k}`),
+};
+
+let clockSkew = 0;     // station time minus ours
+let powBits = DEFAULT_POW_BITS;
+let last = 0;          // newest slot downloaded
+let me = null;         // { seed, publicKey, secretKey, sign }
+let lock = null;       // from vault.js, in memory only
+let pending = null;    // { seed, inbox, erased, contacts } waiting for a passphrase
+let found = false;     // the scan opened a message that isn't in the vault yet
+let rescan = null;     // slot to look back to after unlocking or restoring
+let opened = []; // [{ slot, id, text, from }], where from is a proven call sign
+let contacts = [];     // [{ name, sign, code, key }], where code is a key made from a code word and key is their public key, both optional
+let erased = []; // [{ slot, id }], kept for good. Anyone who recorded a broadcast can send it again after the station forgets it.
+let erasedIds = new Set(), erasedFrom = erased; // the same ids, for looking up
+let onAir = null;      // { slot, groups, mine, silent, raw }, where mine means the one read aloud and silent means another in the same slot
+let listening = false;
+let paused = false;    // we're tuned in, but the device stopped the sound
+let soundSlot = 0;
+let introDue = false;  // set on tuning in, so the first full broadcast has the intro
+let loading = false;
+let retryAt = 0;       // by performance.now(), since the computer's clock can jump
+let unsure = false;    // last came from our own clock after an unlock, and the station hasn't told us the time yet
+let lost = false;
+let scanning = '';
+const recent = new Map(); // slot -> { groups, mine, silent, raw }
+const sent = new Set();   // fingerprints of our own packets waiting to air
+
+const now = () => (Date.now() + clockSkew) / 1000;
+const slotNow = () => Math.floor(now() / c.SLOT_SECONDS);
+const clockTime = (slot) => new Date(slot * c.SLOT_SECONDS * 1000).toISOString().slice(11, 19);
+const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+const unhex = (text) => Uint8Array.from(text.match(/../g), (h) => parseInt(h, 16));
+const breathe = () => new Promise((r) => setTimeout(r));
+
+async function call(path, options) {
+  const began = Date.now();
+  const res = await fetch(STATION + path, { ...options, signal: AbortSignal.timeout(15_000) });
+  const t = Number(res.headers.get('X-Station-Time'));
+  if (t > 1.7e12 && t < 4e12) clockSkew = t - (began + Date.now()) / 2; // 2023 to 2096. Anything else would break the page's clock.
+  const pb = Number(res.headers.get('X-ColdFreq-PoW-Bits'));
+  if (Number.isInteger(pb) && pb >= 0 && pb <= POW_BITS_MAX) powBits = pb;
+  return res;
+}
+
+// Reads a reply, giving up if it's bigger than it should be.
+async function readBytes(res, max) {
+  const parts = [];
+  let size = 0;
+  for (const reader = res.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { reader.cancel(); throw new Error('too big'); }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return all;
+}
+
+const writeVault = (using) => store.set('vault', closeVault(using, { seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts }));
+
+const NO_SPACE = "This browser is out of space, so new messages aren't being saved. Erase some to make room.";
+function saveVault() {
+  try {
+    writeVault(lock);
+    if ($('sign-note').textContent === NO_SPACE) note('sign-note', '');
+    return true;
+  } catch {
+    note('sign-note', NO_SPACE);
+    return false;
+  }
+}
+
+// ---- receiving
+
+async function fetchFeed(since) {
+  const res = await call(`/api/broadcasts?since=${since}`);
+  if (!res.ok) throw new Error('feed');
+  return readFeed(await readBytes(res, FEED_MAX));
+}
+
+// Multi-worker parallel decryption & PoW pool (falls back to main thread if unavailable).
+const POOL_SIZE = typeof navigator !== 'undefined' ? Math.min(4, Math.max(1, navigator.hardwareConcurrency || 2)) : 1;
+const workerPool = [];
+let workerReqId = 0;
+let workerRR = 0;
+const workerPending = new Map();
+let workersOff = false; // set when one fails or goes quiet. The page then does the work itself until it's reloaded.
+
+function spawnWorker(idx) {
+  if (typeof Worker === 'undefined') return null;
+  try {
+    const w = new Worker('/worker.js', { type: 'module' });
+    w.onmessage = ({ data }) => {
+      const resolve = workerPending.get(data.id);
+      if (resolve) { workerPending.delete(data.id); resolve(data.results ?? data.nonce); }
+    };
+    w.onerror = stopWorkers;
+    workerPool[idx] = w;
+    if (me?.secretKey) w.postMessage({ type: 'key', secretKey: me.secretKey });
+    return w;
+  } catch {
+    workerPool[idx] = null;
+    return null;
+  }
+}
+
+function ensurePool() {
+  if (workersOff || typeof Worker === 'undefined') return [];
+  const active = [];
+  for (let i = 0; i < POOL_SIZE; i++) {
+    const w = workerPool[i] ?? spawnWorker(i);
+    if (w) active.push(w);
+  }
+  return active;
+}
+
+// Answers null if the worker fails or takes too long, so a stuck one can't stop the page from receiving.
+function askWorker(w, msg, wait) {
+  const id = ++workerReqId;
+  return new Promise((resolve) => {
+    const late = setTimeout(stopWorkers, wait);
+    workerPending.set(id, (answer) => { clearTimeout(late); resolve(answer); });
+    w.postMessage({ id, ...msg });
+  });
+}
+
+async function solvePowAsync(packet, bits) {
+  if (bits <= 0) return '00000000';
+  const epoch = powEpochAt(now() * 1000);
+  const pool = ensurePool();
+  if (pool.length) {
+    const w = pool[workerRR++ % pool.length];
+    const res = await askWorker(w, { type: 'pow', packet, bits, epoch }, 60_000);
+    if (typeof res === 'string') return res;
+  }
+  return solvePow(packet, bits, { epoch });
+}
+
+function setWorkerKey(secretKey) {
+  const pool = secretKey ? ensurePool() : workerPool.filter(Boolean);
+  for (const w of pool) w.postMessage(secretKey ? { type: 'key', secretKey } : { type: 'clear' });
+}
+
+function stopWorkers() {
+  workersOff = true;
+  for (let i = 0; i < workerPool.length; i++) {
+    workerPool[i]?.terminate();
+    workerPool[i] = null;
+  }
+  for (const resolve of workerPending.values()) resolve(null);
+  workerPending.clear();
+}
+
+async function openPackets(packets) {
+  if (!me) return packets.map(() => null);
+  const pool = ensurePool();
+  if (pool.length && packets.length > 0) {
+    const workers = Math.min(pool.length, packets.length);
+    const chunk = Math.ceil(packets.length / workers);
+    const slices = [];
+    for (let i = 0; i < workers; i++) {
+      const part = packets.slice(i * chunk, (i + 1) * chunk);
+      if (part.length) slices.push(askWorker(pool[i], { type: 'open', packets: part }, 20_000));
+    }
+    const done = await Promise.all(slices);
+    if (done.every(Array.isArray)) return done.flat();
+  }
+  return packets.map((p) => c.open(me.secretKey, p));
+}
+
+// Returns whether the packet was for us.
+function receive(slot, packet, got) {
+  const id = hex(c.fingerprint(packet));
+  if (sent.delete(id)) note('send-note', `Your message went out at ${clockTime(slot)} UTC.`);
+  const mine = Boolean(got);
+  // Looked up for every packet, so a long list takes the same time whether or not this one is ours.
+  if (erasedFrom !== erased) { erasedFrom = erased; erasedIds = new Set(erased.map((m) => m.id)); }
+  const seen = erasedIds.has(id) || opened.some((m) => m.id === id);
+  if (mine && !seen) {
+    const { text, body, proof } = got;
+    // Going by our own clock too, or a station that turned its clock back could pass off an old message as new.
+    const inDate = slot > Date.now() / 1000 / c.SLOT_SECONDS - KEEP - LOG_ROWS;
+    const from = proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
+    opened = [{ slot, id, text, ...(from && { from }) }, ...opened].sort((a, b) => b.slot - a.slot);
+    found = true;
+  }
+  return mine;
+}
+
+// Call this only once a scan is over, after trying to save what it found. The next unlock tells the station where we got to,
+// so stopping short at a message, or saving halfway through, would show which packet was ours.
+function saveProgress() {
+  if (!me || rescan !== null || unsure) return;
+  if (found) return store.drop('checked'); // look through the whole day again, which doesn't show where the message was
+  try { store.set('checked', last); } catch { /* storage is full, so they get checked again */ }
+}
+
+async function update() {
+  if (loading || performance.now() < retryAt) return;
+  loading = true;
+  let rested = performance.now();
+  try {
+    if (rescan !== null) { last = rescan; rescan = null; unsure = true; }
+    // Our clock was fast until the station told us the time, or its own clock moved back.
+    if (last > slotNow() + 1) last = slotNow() - (unsure ? KEEP : LOG_ROWS);
+    last = Math.min(last, slotNow());
+    for (;;) {
+      // Each slot once, in order and not from the future. A bad station could send anything.
+      let newest = last;
+      const feed = await fetchFeed(last);
+      if (last > slotNow() + 1) break; // that reply corrected our clock, so start over from the right place
+      unsure = false;
+      const batch = feed.filter(({ slot }) => slot > newest && slot <= slotNow() + 1 && (newest = slot));
+      const behind = slotNow() - last > 10;
+      for (const { slot, packets } of batch) {
+        const openedSlot = await openPackets(packets);
+        const mine = packets.map((packet, idx) => receive(slot, packet, openedSlot[idx]));
+        // A day is thousands of tries. Hidden tabs only get a turn once a second, so they work longer each time.
+        if (behind && performance.now() - rested > (document.hidden ? 500 : 25)) {
+          const minutes = Math.ceil(((slotNow() - slot) * c.SLOT_SECONDS) / 60);
+          scanning = `Checking what you missed, ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} to go`;
+          await breathe();
+          rested = performance.now();
+        }
+        last = Math.max(last, slot);
+        if (slot > slotNow() - LOG_ROWS - 1) recent.set(slot, { groups: c.groups(packets[0]), mine: mine[0], silent: mine.slice(1).some(Boolean), raw: packets[0] });
+      }
+      if (!batch.length || last >= slotNow() || rescan !== null) break;
+    }
+    scanning = '';
+    lost = false;
+    for (const slot of recent.keys()) if (slot < slotNow() - LOG_ROWS) recent.delete(slot);
+    const slot = slotNow();
+    if (recent.has(slot) && onAir?.slot !== slot) { onAir = { slot, ...recent.get(slot) }; drawDigits(); drawWire(onAir.raw, `SLOT #${slot}`); sound(); }
+    await Promise.allSettled([checkPuzzle(), checkExercise()]); // both done before the drawing and saving below
+  } catch {
+    lost = true;
+  }
+  retryAt = performance.now() + (lost ? 5000 : 1000);
+  // Drawing the inbox and saving it take longer when there's a new message. Do them once the requests are done and the next one has its time,
+  // or a bad station could send one packet and tell from our next request whether it was ours.
+  drawLog();
+  drawInbox();
+  if (found && me) found = !saveVault();
+  saveProgress();
+  loading = false;
+}
+
+// ---- the live broadcast
+
+function drawDigits() {
+  $('digits').replaceChildren(...onAir.groups.map((g) => {
+    const span = document.createElement('span');
+    span.append(...[...g].map((d) => Object.assign(document.createElement('i'), { textContent: d })));
+    return span;
+  }));
+  $('digits').setAttribute('aria-label', `Now reading ${onAir.groups.map((g) => [...g].join(' ')).join(', ')}`);
+}
+
+function sound() {
+  if (!listening || !onAir || onAir.slot !== slotNow() || soundSlot === onAir.slot) return;
+  soundSlot = onAir.slot;
+  const elapsed = now() - onAir.slot * c.SLOT_SECONDS;
+  // Every five minutes by the clock. Never tie this to whether a packet is real.
+  const intro = elapsed < INTRO_AT && (introDue || onAir.slot % INTRO_EVERY === 0);
+  if (intro) introDue = false;
+  playSlot(onAir.groups, elapsed, intro);
+}
+
+// Station status board: slot, phase of the broadcast, countdown, condition and exercise.
+const setText = (id, text) => { const el = $(id); if (el && el.textContent !== text) el.textContent = text; };
+function drawBoard(slot, at) {
+  if (!$('board-slot')) return;
+  const dur = c.SLOT_SECONDS;
+  setText('board-slot', String(slot).slice(-6));
+  const left = Math.max(0, dur - at);
+  setText('board-next', `${Math.ceil(left)}s`);
+  if ($('board-bar')) $('board-bar').style.transform = `scaleX(${Math.min(1, at / dur)})`;
+  const live = onAir?.slot === slot;
+  const intro = live && (introDue || slot % INTRO_EVERY === 0);
+  let phase = 'STANDBY';
+  if (lost) phase = 'NO SIGNAL';
+  else if (live) {
+    if (at < 0.4) phase = 'CARRIER';
+    else if (at < (intro ? INTRO_AT : 2.55)) phase = 'STATION CALL';
+    else if (at < digitTime(0)) phase = intro ? 'INTRO' : 'PREAMBLE';
+    else if (at < MESSAGE_OVER) {
+      const said = [...onAir.groups.join('')].filter((_, i) => at >= digitTime(i)).length;
+      phase = `READING ${String(said).padStart(2, '0')}/25`;
+    } else phase = 'MESSAGE OVER';
+  }
+  setText('board-phase', phase);
+  const cond = $('cond-badge')?.textContent ?? '';
+  setText('board-cond', cond.split('·')[0].trim() || 'COND 5');
+  $('board-cond')?.classList.toggle('hot', Boolean($('cond-badge')?.classList.contains('active')));
+  const ex = $('exercise');
+  let exText = 'NONE ON AIR';
+  if (ex && !ex.hidden) {
+    const id = ($('ex-title')?.textContent ?? '').split(':')[0].trim() || 'EXERCISE';
+    const steps = [...document.querySelectorAll('#ex-steps .ex-step')];
+    const cleared = steps.filter((li) => li.classList.contains('cleared')).length;
+    exText = steps.length && cleared >= steps.length ? `${id} · CLEARED` : `${id} · ${cleared + 1}/${steps.length || 3}`;
+  }
+  setText('board-ex', exText);
+}
+
+// First-visit path: "Tune in" starts the receiver as well as scrolling to it.
+document.querySelector('[data-tune]')?.addEventListener('click', () => {
+  if (!listening || paused) $('tune')?.click();
+});
+
+let revealed = 0;
+function frame() {
+  const dur = c.SLOT_SECONDS;
+  const slot = slotNow();
+  const at = now() - slot * dur;
+  $('clock').textContent = `${new Date(now() * 1000).toISOString().slice(11, 19)} UTC`;
+  $('progress').style.transform = `scaleX(${at / dur})`;
+  if ($('countdown')) $('countdown').textContent = `NEXT TX ${Math.max(0, Math.ceil(dur - at))}s`;
+  drawBoard(slot, at);
+  if (rescan !== null || (last < slot && at > 0.4) || last > slot + 1) update();
+  const live = onAir?.slot === slot;
+  if (live) $('digits').querySelectorAll('i').forEach((el, i) => {
+    const said = at >= digitTime(i);
+    el.className = said ? (at < digitTime(i) + 0.62 ? 'now' : 'said') : '';
+  });
+  // Hold our own news until the voice has finished, so the reveal lands with the broadcast.
+  const over = live && at >= MESSAGE_OVER;
+  if (over && revealed !== slot) { revealed = slot; drawLog(); drawInbox(); }
+  const yours = over && (onAir.mine || onAir.silent);
+  $('state').classList.toggle('yours', yours);
+  const text = lost ? 'Lost the station. Trying again.'
+    : scanning || (!live ? 'Waiting for the next broadcast' : at < digitTime(0) ? 'Stand by' : !over ? 'Reading' : !yours ? 'End of broadcast' : onAir.mine ? 'That one was for you.' : 'A silent one was for you.');
+  setText('state', text);
+  // Screen readers read this one out. The line above changes several times a broadcast, which is too much to listen to.
+  setText('alert', lost ? text : scanning ? 'Checking what you missed' : yours ? text : '');
+}
+
+const held = (slot) => slot === onAir?.slot && slot === slotNow() && revealed !== slot;
+
+function drawLog() {
+  $('log').replaceChildren(...[...recent].sort((a, b) => b[0] - a[0]).filter(([s]) => s !== slotNow() || !held(s)).slice(0, LOG_ROWS).map(([slot, r]) => {
+    const li = document.createElement('li');
+    const time = Object.assign(document.createElement('time'), { textContent: clockTime(slot) });
+    li.append(time, Object.assign(document.createElement('span'), { className: 'mono', textContent: r.groups.join('  ') }));
+    if (r.mine || r.silent) li.append(Object.assign(document.createElement('span'), { className: 'yours', textContent: r.mine ? 'For you' : 'A silent one was for you' }));
+    return li;
+  }));
+}
+
+function senderOf({ from }) {
+  // Don't mention a proof that failed. A stranger can add a fake one to sound believable.
+  if (!from) return 'Not proven. Anyone could have sent this.';
+  const name = contacts.find((x) => x.sign === from)?.name;
+  return `Proven by code word: ${name ?? `a contact you removed, ${from}`}`;
+}
+
+$('erase-all').onclick = () => {
+  const seen = new Set(shown); // a new message can be waiting for the voice or for the rest of a catch-up
+  if (!confirm('Erase every message here? You can\'t get them back.')) return;
+  erased = [...erased, ...opened.filter((m) => !m.demo && seen.has(m.id)).map(({ slot, id }) => ({ slot, id }))];
+  opened = opened.filter((m) => !seen.has(m.id));
+  unlockedDrops.clear();
+  drawInbox();
+  if (me) saveVault();
+};
+
+const unlockedDrops = new Map(); // message id -> plaintext (in memory only)
+let shown = []; // ids of the messages on the page
+let inboxDrawn = null; // what the inbox last showed, so an unchanged inbox isn't rebuilt under the user's hands
+
+// Redrawing replaces every element, which would wipe a half-typed key half and drop keyboard focus.
+function captureInboxTyping() {
+  const saved = [];
+  $('inbox').querySelectorAll('.tp-box[data-drop]').forEach((box) => {
+    const input = box.querySelector('input');
+    const err = box.querySelector('.tp-err');
+    saved.push({
+      drop: box.dataset.drop,
+      value: input?.value ?? '',
+      focused: input === document.activeElement,
+      start: input?.selectionStart ?? null,
+      end: input?.selectionEnd ?? null,
+      err: err && !err.hidden ? err.textContent : null,
+    });
+  });
+  return saved;
+}
+
+function restoreInboxTyping(saved) {
+  for (const s of saved) {
+    const box = [...$('inbox').querySelectorAll('.tp-box[data-drop]')].find((b) => b.dataset.drop === s.drop);
+    if (!box) continue;
+    const input = box.querySelector('input');
+    if (input && s.value) input.value = s.value;
+    if (input && s.focused) {
+      input.focus({ preventScroll: true });
+      if (s.start !== null) try { input.setSelectionRange(s.start, s.end); } catch { /* not selectable */ }
+    }
+    const err = box.querySelector('.tp-err');
+    if (err && s.err) { err.hidden = false; err.textContent = s.err; }
+  }
+}
+
+function drawInbox() {
+  const active = document.activeElement; // read before anything is hidden, which would lose it
+  const show = opened.filter((m) => !held(m.slot));
+  shown = show.map((m) => m.id);
+  $('erase-all').hidden = show.length < 2;
+  $('inbox-section').hidden = !show.length;
+  const signature = JSON.stringify([show.map((m) => [m.id, senderOf(m)]), [...unlockedDrops.keys()]]);
+  if (signature === inboxDrawn) return;
+  inboxDrawn = signature;
+  const typing = captureInboxTyping();
+  const controls = (li) => [...li.querySelectorAll('button, input')];
+  const row = [...$('inbox').children].findIndex((li) => li.contains(active));
+  const at = row >= 0 && { row, id: $('inbox').children[row].dataset.id };
+  const parsedByDrop = new Map();
+  for (const m of show) {
+    const env = parseTwoPerson(m.text);
+    if (env) {
+      const list = parsedByDrop.get(env.dropId) ?? [];
+      list.push(env);
+      parsedByDrop.set(env.dropId, list);
+    }
+  }
+  $('inbox').replaceChildren(...show.map((m) => {
+    const li = document.createElement('li');
+    li.dataset.id = m.id;
+    li.tabIndex = -1;
+    const when = new Date(m.slot * c.SLOT_SECONDS * 1000);
+    const erase = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Erase' });
+    erase.onclick = () => {
+      opened = opened.filter((x) => x.id !== m.id);
+      unlockedDrops.delete(m.id);
+      if (!m.demo) erased = [...erased, { slot: m.slot, id: m.id }];
+      drawInbox();
+      if (me && !m.demo) saveVault();
+    };
+    const env = parseTwoPerson(m.text);
+    let bodyEl;
+    if (env && !unlockedDrops.has(m.id)) {
+      const box = Object.assign(document.createElement('div'), { className: 'tp-box' });
+      box.dataset.drop = m.id;
+      const head = Object.assign(document.createElement('div'), { className: 'tp-head mono' });
+      head.append(
+        Object.assign(document.createElement('span'), { textContent: `SEALED TWO-PERSON DROP #${env.dropId} · HALF ${env.role}` }),
+        Object.assign(document.createElement('span'), { textContent: '2-OF-2 REQUIRED' }),
+      );
+      const copyHalf = Object.assign(document.createElement('button'), { type: 'button', textContent: `Copy Half ${env.role}` });
+      const err = Object.assign(document.createElement('p'), { className: 'tp-err', hidden: true });
+      copyHalf.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(formatShare(env.dropId, env.shareHex));
+          copyHalf.textContent = `Half ${env.role} copied`;
+        } catch {
+          err.hidden = false;
+          err.textContent = `Copy manually: ${formatShare(env.dropId, env.shareHex)}`;
+        }
+      };
+      const inp = Object.assign(document.createElement('input'), {
+        className: 'mono',
+        placeholder: `Paste Officer ${env.role === 'A' ? 'B' : 'A'}'s key half`,
+        autocomplete: 'off',
+        spellcheck: false,
+      });
+      inp.setAttribute('aria-label', `Officer ${env.role === 'A' ? 'B' : 'A'}'s key half for drop ${env.dropId}`);
+      const openBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Combine & open' });
+      openBtn.onclick = () => {
+        const plain = combineTwoPerson(env, inp.value);
+        if (!plain) {
+          err.hidden = false;
+          err.textContent = 'Key half did not match this drop.';
+          return;
+        }
+        unlockedDrops.set(m.id, plain);
+        drawInbox();
+      };
+      const row = Object.assign(document.createElement('div'), { className: 'row' });
+      row.append(copyHalf, openBtn);
+      const partner = (parsedByDrop.get(env.dropId) ?? []).find((x) => x.role !== env.role && x.cipherHex === env.cipherHex);
+      if (partner) {
+        const autoBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Auto-combine (both halves here)' });
+        autoBtn.onclick = () => {
+          const plain = combineTwoPerson(env, partner.shareHex);
+          if (plain) { unlockedDrops.set(m.id, plain); drawInbox(); }
+        };
+        row.append(autoBtn);
+      }
+      box.append(head, inp, row, err);
+      bodyEl = box;
+    } else if (env && unlockedDrops.has(m.id)) {
+      bodyEl = Object.assign(document.createElement('p'), {
+        className: 'words',
+        textContent: `[TWO-PERSON DROP #${env.dropId} UNLOCKED]\n${unlockedDrops.get(m.id)}`,
+      });
+    } else {
+      bodyEl = Object.assign(document.createElement('p'), { className: 'words', textContent: m.text });
+    }
+    li.append(
+      // Above the words, which get their own box so they can't pass for another entry.
+      Object.assign(document.createElement('p'), { className: m.from ? 'from proven' : 'from', textContent: senderOf(m) }),
+      bodyEl,
+      erase,
+      Object.assign(document.createElement('time'), { dateTime: when.toISOString(), textContent: `Aired ${when.toLocaleString()}` }),
+    );
+    return li;
+  }));
+  if (at) {
+    // Back to the same button. Otherwise to the message itself, never its Erase button: holding Enter would erase one after another.
+    const rows = [...$('inbox').children];
+    const same = rows.find((li) => li.dataset.id === at.id);
+    const next = same ?? rows[Math.min(at.row, rows.length - 1)];
+    const target = (same && controls(same).find((x) => x.textContent === active.textContent)) ?? next;
+    (target ?? $('sign-title')).focus({ preventScroll: Boolean(target) });
+  } else if (active === $('erase-all') && $('erase-all').hidden) $('sign-title').focus({ preventScroll: true });
+  restoreInboxTyping(typing);
+}
+
+// ---- call sign
+
+const note = (id, text) => { $(id).textContent = text; };
+const seedText = (seed) => c.toBase32(Uint8Array.of(...seed, 0), 52).match(/.{4}/g).join('-');
+function parseSeed(text) {
+  const s = text.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+  if (s.length !== 52) return null;
+  const out = [];
+  let acc = 0, bits = 0;
+  for (const ch of s) {
+    const v = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(ch);
+    if (v < 0) return null;
+    acc = (acc << 5) | v;
+    bits += 5;
+    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); acc &= (1 << bits) - 1; }
+  }
+  return new Uint8Array(out.slice(0, c.SEED_SIZE));
+}
+
+const show = (id) => { for (const p of ['busy', 'insecure', 'no-sign', 'choose', 'locked', 'has-sign']) $(p).hidden = p !== id; };
+
+function useSeed(seed) {
+  const keys = c.keysFromSeed(seed);
+  me = { seed, ...keys, sign: c.callSign(keys.publicKey) };
+  setWorkerKey(me.secretKey);
+  show('has-sign');
+  $('self').hidden = false;
+  if ($('self2')) $('self2').hidden = false;
+  drawContacts();
+  $('sign').textContent = me.sign;
+}
+
+// Each unlock does this again, which puts us back if a full list dropped us.
+async function register() {
+  try {
+    const { status } = await call('/api/keys', { method: 'POST', body: me.publicKey });
+    if (status === 429) {
+      note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list. Only people with your full invite link, or who have written to you before, can reach you. Your call sign is saved. Open this page again in an hour or two.");
+      return false;
+    }
+    if (status !== 204) throw new Error();
+    note('sign-note', '');
+    return true;
+  } catch {
+    note('sign-note', "The station hasn't listed your call sign, so only people with your full invite link, or who have written to you before, can reach you. Reload to try again.");
+    return false;
+  }
+}
+
+function choosePassphrase(next) {
+  pending = next;
+  note('sign-note', '');
+  show('choose');
+  $('pass').focus();
+}
+
+$('make').onclick = () => choosePassphrase({ seed: c.newSeed(), inbox: [], erased: [], done: "Call sign ready. Click 'Use mine' in Transmit to send yourself a live test broadcast." });
+
+for (const id of ['pass', 'pass-again', 'unlock-pass', 'old-pass', 'new-pass', 'new-pass-again', 'code']) $(id).maxLength = PASS_MAX;
+
+function passProblem(pass, again) {
+  if ([...pass].length < PASS_MIN) return `Use at least ${PASS_MIN} characters. Four random words work well.`;
+  return pass === again ? '' : "Those two don't match. Type them again.";
+}
+
+$('choose').onsubmit = async (e) => {
+  e.preventDefault();
+  const pass = $('pass').value;
+  const problem = passProblem(pass, $('pass-again').value);
+  if (problem) return note('sign-note', problem);
+  if (store.get('vault') && !confirm("This replaces the locked call sign in this browser, along with its contacts and saved messages. Continue?")) return;
+  $('choose-button').disabled = true;
+  note('sign-note', 'Locking your key');
+  try {
+    const fresh = await newLock(pass);
+    const data = { seed: seedText(pending.seed), inbox: pending.inbox, erased: pending.erased, contacts: [] };
+    store.drop('checked'); // so a scan cut short by a reload starts over
+    store.set('vault', closeVault(fresh, data));
+    lock = fresh;
+  } catch {
+    return note('sign-note', "This browser couldn't save your key, so nothing was changed. Free up some space or memory and try again.");
+  } finally {
+    $('choose-button').disabled = false;
+  }
+  for (const old of ['seed', 'inbox', 'erased']) store.drop(old); // unprotected copies from the first version
+  $('choose').reset();
+  ({ inbox: opened, erased } = pending);
+  contacts = [];
+  const { seed, done, from } = pending;
+  pending = null;
+  useSeed(seed);
+  moveFocus($('sign-title'), $('choose'));
+  rescan = from ?? null;
+  drawInbox();
+  if (await register()) note('sign-note', done);
+};
+
+$('unlock').onsubmit = async (e) => {
+  e.preventDefault();
+  $('unlock-button').disabled = true;
+  note('sign-note', 'Unlocking');
+  try {
+    const found = await openVault($('unlock-pass').value, store.get('vault'));
+    if (burned) return; // deleted while we were working
+    if (!found) return note('sign-note', "That passphrase didn't work. Try again.");
+    $('unlock').reset();
+    lock = found.lock;
+    ({ inbox: opened, erased, contacts = [] } = found.data); // vaults from before contacts have none
+    useSeed(parseSeed(found.data.seed));
+    moveFocus($('sign-title'), $('unlock'));
+    keepKeys(invited);
+    rescan = Math.max(slotNow() - KEEP, Math.min(store.get('checked') ?? 0, slotNow() - LOG_ROWS));
+    drawInbox();
+  } catch {
+    return note('sign-note', "This browser ran out of memory. Close some tabs and try again.");
+  } finally {
+    $('unlock-button').disabled = false;
+  }
+  await register();
+};
+
+$('forgot').onclick = () => { show('no-sign'); $('make').hidden = true; $('have-key').open = true; $('seed').focus(); };
+
+$('restore').onsubmit = (e) => {
+  e.preventDefault();
+  const seed = parseSeed($('seed').value);
+  if (!seed) return note('sign-note', "That recovery key isn't complete. It has 52 letters and numbers.");
+  $('seed').value = '';
+  // Look through everything the station still has.
+  choosePassphrase({ seed, inbox: [], erased: [], from: slotNow() - KEEP, done: 'Welcome back.' });
+  // Any 52 characters make a valid key, so a typo quietly gives a different call sign.
+  note('sign-note', `This key is for ${c.callSign(c.keysFromSeed(seed).publicKey)}. If that isn't your call sign, reload and check the key for typos.`);
+};
+
+async function copy(text, done) {
+  try { await navigator.clipboard.writeText(text); note('sign-note', done); }
+  catch { note('sign-note', `Couldn't copy. Select this and copy it by hand: ${text}`); }
+}
+$('copy').onclick = () => copy(me.sign, 'Call sign copied.');
+$('invite').onclick = () => copy(c.inviteLink(STATION || location.origin, me.sign, me.publicKey), "Invite link copied. Whoever opens it gets this page with your call sign filled in. It's long because it holds your public key, so it works even if the station's list drops you.");
+$('invite-short').onclick = () => copy(c.inviteLink(STATION || location.origin, me.sign), "Short link copied. It only works while your call sign is on the station's list.");
+
+$('backup').onclick = () => {
+  const reveal = $('backup-box').hidden;
+  $('backup-box').hidden = !reveal;
+  $('backup-key').textContent = reveal ? seedText(me.seed) : '';
+  $('backup').textContent = reveal ? 'Hide recovery key' : 'Show recovery key';
+  $('backup').setAttribute('aria-expanded', String(reveal));
+};
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !$('backup-box').hidden) $('backup').click();
+});
+
+function showChange(open) {
+  $('change').hidden = !open;
+  $('change').reset();
+  $('change-pass').setAttribute('aria-expanded', String(open));
+  if (open) $('old-pass').focus();
+}
+$('change-pass').onclick = () => { note('sign-note', ''); showChange($('change').hidden); };
+
+$('change').onsubmit = async (e) => {
+  e.preventDefault();
+  const pass = $('new-pass').value;
+  const problem = passProblem(pass, $('new-pass-again').value);
+  if (problem) return note('sign-note', problem);
+  $('change-button').disabled = $('change-pass').disabled = true;
+  note('sign-note', 'Changing your passphrase');
+  try {
+    // Ask for the old one, so someone at an unlocked page can't lock the owner out.
+    if (!await openVault($('old-pass').value, store.get('vault'))) return note('sign-note', "That isn't your current passphrase. Nothing was changed.");
+    const fresh = await newLock(pass);
+    if (!me) return; // deleted while we were working
+    writeVault(fresh); // what's in memory now, so a message that arrived meanwhile is kept
+    lock = fresh;
+  } catch {
+    return note('sign-note', "This browser couldn't save the change, so your old passphrase still works. Free up some space or memory and try again.");
+  } finally {
+    $('change-button').disabled = $('change-pass').disabled = false;
+  }
+  moveFocus($('change-pass'), $('change'));
+  showChange(false);
+  note('sign-note', 'Passphrase changed. Use the new one next time you open this page.');
+};
+
+let burned = false;
+const burn = () => {
+  if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but not the contacts.")) return;
+  me?.secretKey?.fill(0);
+  me?.seed?.fill(0);
+  lock?.key?.fill(0);
+  me = lock = null; // a scan still running must not save anything again
+  burned = true;    // nor an unlock
+  setWorkerKey(null);
+  stopWorkers();
+  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked']) store.drop(k);
+  location.reload();
+};
+$('burn').onclick = $('burn-locked').onclick = burn;
+
+// ---- contacts
+
+function setTo(sign) {
+  $('to').value = sign;
+  drawContacts();
+}
+
+// Marks the chosen contact, and offers to save a call sign that isn't saved yet.
+function drawContacts() {
+  const to = c.normalizeCallSign($('to').value);
+  $('contacts-box').hidden = !contacts.length;
+  $('contacts').replaceChildren(...contacts.map(({ name, sign }) => {
+    const li = document.createElement('li');
+    const pick = Object.assign(document.createElement('button'), { type: 'button', textContent: name, title: sign });
+    pick.setAttribute('aria-pressed', String(sign === to));
+    pick.onclick = () => { setTo(sign); $('text').focus(); };
+    const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '\u00d7', className: 'remove' });
+    remove.setAttribute('aria-label', `Remove ${name}`);
+    remove.onclick = () => {
+      if (confirm(`Remove ${name} from your contacts?`)) changeContacts(contacts.filter((x) => x.sign !== sign), `${name} removed.`);
+    };
+    li.append(pick, remove);
+    return li;
+  }));
+  drawCode(contacts.find((x) => x.sign === to));
+  $('save-row').hidden = !me || !to || to === me.sign || contacts.some((x) => x.sign === to);
+}
+
+let codeFor = null; // call sign the code word box is showing
+function drawCode(contact) {
+  $('code-box').hidden = !contact;
+  if (contact?.sign !== codeFor) { $('save-code').reset(); $('code-box').open = false; }
+  codeFor = contact?.sign ?? null;
+  $('text').oninput(); // a proof leaves less room
+  if (!contact) return;
+  const { name, code } = contact;
+  $('code-title').textContent = code ? `Code word saved for ${name}` : `Prove it's you to ${name}`;
+  $('code-help').textContent = code
+    ? `Your messages to ${name} carry proof that you wrote them, and theirs are marked as proven. Messages that arrived before you'd both saved it stay not proven. If new ones do too, one of you typed it differently.`
+    : `Agree on a code word with ${name} in person or on a call, not in a message here. Once you've both saved it, messages between you show who wrote them.`;
+  $('save-code').hidden = Boolean(code);
+  $('drop-code').hidden = !code;
+}
+
+$('save-code').onsubmit = async (e) => {
+  e.preventDefault();
+  const contact = contacts.find((x) => x.sign === codeFor);
+  const word = $('code').value;
+  if (!me || !contact) return;
+  if ([...cleanCodeWord(word)].length < PASS_MIN) return note('send-note', `Use at least ${PASS_MIN} characters. Four random words work well.`);
+  $('code-button').disabled = true;
+  note('send-note', 'Saving the code word');
+  try {
+    const code = hex(await codeKey(word, me.sign, contact.sign));
+    if (!me || !contacts.some((x) => x.sign === contact.sign)) return note('send-note', ''); // removed while we were working
+    $('save-code').reset();
+    changeContacts(contacts.map((x) => (x.sign === contact.sign ? { ...x, code } : x)), `Code word saved for ${contact.name}.`);
+  } catch {
+    note('send-note', 'This browser ran out of memory. Close some tabs and try again.');
+  } finally {
+    $('code-button').disabled = false;
+  }
+};
+
+$('drop-code').onclick = () => {
+  const contact = contacts.find((x) => x.sign === codeFor);
+  if (!contact || !confirm(`Remove the code word for ${contact.name}? New messages between you won't be proven.`)) return;
+  changeContacts(contacts.map(({ code, ...x }) => (code && x.sign !== contact.sign ? { ...x, code } : x)), `Code word removed for ${contact.name}.`);
+};
+
+function changeContacts(next, done) {
+  const before = contacts;
+  contacts = next;
+  const saved = saveVault();
+  if (!saved) contacts = before;
+  drawContacts();
+  drawInbox();
+  note('send-note', saved ? done : "This browser is out of space, so your contacts weren't changed.");
+}
+
+$('to').oninput = drawContacts;
+$('save-contact').onsubmit = (e) => {
+  e.preventDefault();
+  const name = $('name').value.normalize('NFKC').trim();
+  const sign = c.normalizeCallSign($('to').value);
+  if (!name || !sign || !me) return;
+  // Two contacts that look the same is how a message goes to the wrong person.
+  if (contacts.some((x) => x.name.toLowerCase() === name.toLowerCase())) return note('send-note', `You already have a contact called ${name}. Pick another name.`);
+  $('name').value = '';
+  const key = invited.get(sign);
+  changeContacts([...contacts, { name, sign, ...(key && { key: hex(key) }) }].sort((a, b) => a.name.localeCompare(b.name)), `${name} saved.`);
+};
+
+const invited = new Map(); // call sign -> key, from invite links opened on this page
+const knownKey = (sign) => {
+  if (sign === me?.sign) return me.publicKey;
+  const saved = contacts.find((x) => x.sign === sign)?.key;
+  return saved ? unhex(saved) : invited.get(sign) ?? null;
+};
+// Keeps keys for contacts saved without one, so the station's list isn't needed to reach them again.
+function keepKeys(keys) {
+  if (!me || !contacts.some((x) => !x.key && keys.get(x.sign))) return;
+  contacts = contacts.map((x) => (!x.key && keys.get(x.sign) ? { ...x, key: hex(keys.get(x.sign)) } : x));
+  saveVault();
+}
+
+function readInvite() {
+  const invite = c.readInviteLink(location.hash);
+  if (invite === undefined) return;
+  const sign = invite?.sign;
+  if (invite?.key) { invited.set(sign, invite.key); keepKeys(invited); }
+  history.replaceState(null, '', location.pathname);
+  $('send-title').scrollIntoView();
+  setTo(sign ?? ''); // a damaged link must not leave someone else's call sign in place
+  if (!sign) return note('send-note', 'That invite link is damaged. Ask for a new one.');
+  note('send-note', `This call sign came from an invite link. Only trust it as much as whoever gave you the link.${invite.cut ? ' The link was cut short, so it only works while the call sign is on the station\'s list. If sending fails, ask for the whole link.' : ''}`);
+}
+window.addEventListener('hashchange', readInvite); // a link opened while the page is already up
+
+// ---- sending
+
+const isTwoPerson = () => Boolean($('two-person-toggle')?.checked);
+const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
+const left = () => {
+  const budget = isTwoPerson() ? Math.floor((c.TEXT_MAX - TWO_PERSON_OVERHEAD) / 2) : c.TEXT_MAX - (codeOf(c.normalizeCallSign($('to').value)) ? c.PROOF_SIZE : 0);
+  return budget - c.textSize($('text').value);
+};
+$('text').oninput = () => {
+  $('count').textContent = left() < 0 ? `${-left()} over` : `${left()} left`;
+  $('count').classList.toggle('over', left() < 0);
+};
+$('self').onclick = () => { setTo(me.sign); $('text').focus(); };
+if ($('self2')) $('self2').onclick = () => { $('to2').value = me.sign; $('text').focus(); };
+if ($('two-person-toggle')) {
+  $('two-person-toggle').onchange = () => {
+    const on = isTwoPerson();
+    $('to2-row').hidden = !on;
+    $('to2').required = on;
+    $('to-label').textContent = on ? 'Officer A call sign (first key half)' : 'Their call sign';
+    $('text').oninput();
+  };
+}
+
+// Seals to a key nobody has when we have none, and does the same work either way, so the station can't time which it was.
+function sealTo(key, text, makeProof) {
+  const spare = c.keysFromSeed(c.newSeed()).publicKey;
+  return c.seal(key ?? spare, text, makeProof);
+}
+
+let drop = null; // a two-person message that isn't fully sent yet, so trying again finishes it instead of starting a new one
+const TOO_FAST = 'Too much has come from your network in a short time. Your message is still here. Wait a few minutes and try again.';
+$('send').onsubmit = async (e) => {
+  e.preventDefault();
+  const twoP = isTwoPerson();
+  const to = c.normalizeCallSign($('to').value);
+  const to2 = twoP ? c.normalizeCallSign($('to2').value) : null;
+  const typed = $('text').value;
+  const text = typed.trim();
+  // Anything typed while this was sending stays.
+  const clearText = () => { if ($('text').value === typed) $('text').value = ''; $('text').oninput(); };
+  const code = twoP ? null : codeOf(to);
+  const from = me?.sign;
+  if (!to) return note('send-note', 'A call sign has 20 letters and numbers. Check it and try again.');
+  if (twoP && !to2) return note('send-note', 'Officer B needs a valid 20-character call sign.');
+  if (!text) return note('send-note', 'Write something first.');
+  if (left() < 0) return note('send-note', 'That message is too long.');
+  $('send-button').disabled = true;
+  note('send-note', twoP ? 'Splitting key and locking two packets' : 'Locking your message');
+  try {
+    // Download the whole list and search it here, so the station never learns who we are looking for.
+    const res = await call('/api/keys');
+    if (res.status === 429) return note('send-note', TOO_FAST);
+    if (!res.ok) throw new Error();
+    const list = await readBytes(res, KEYS_MAX);
+    if (Math.abs(clockSkew) > CLOCK_SLACK) return note('send-note', "Your clock and the station's are more than 5 minutes apart, so nothing was sent. Check the time on your device.");
+    // The station could leave a name off the list and watch whether we still send, or time how long we search.
+    // So always go through the whole list, always seal something new, and always send it.
+    let key = knownKey(to);
+    let key2 = twoP ? knownKey(to2) : null;
+    for (let i = 0; i + c.PUBLIC_KEY_SIZE <= list.length; i += c.PUBLIC_KEY_SIZE) {
+      const k = list.slice(i, i + c.PUBLIC_KEY_SIZE);
+      const s = c.callSign(k);
+      if (s === to) key = k;
+      if (twoP && s === to2) key2 = k;
+    }
+    const postPacket = async (pkt) => {
+      const nonce = await solvePowAsync(pkt, powBits);
+      return call(`/api/send`, { method: 'POST', body: pkt, headers: { 'X-ColdFreq-PoW': nonce } });
+    };
+    if (twoP) {
+      note('send-note', 'Solving anti-flood stamp and sealing 2 packets');
+      if (!(drop && drop.text === text && drop.to === to && drop.to2 === to2)) {
+        const { dropId, packetA, packetB } = makeTwoPerson(text);
+        drop = { text, to, to2, dropId, halves: [packetA, packetB], through: [false, false], first: 0 };
+      }
+      // Every try sends two new packets, with filler for a half that already got through or can't be sent.
+      // Sending an old packet again, or only one, would tell a station that refuses packets and hides names who this is for.
+      const real = Boolean(key && key2);
+      const useful = drop.through.map((done) => real && !done);
+      const packets = [key, key2].map((k, i) => sealTo(useful[i] ? k : null, drop.halves[i]));
+      // The one that failed last time goes first, or filler could use up the only send we have left.
+      for (const i of drop.first ? [1, 0] : [0, 1]) {
+        const packet = packets[i];
+        drop.first = i;
+        const id = hex(c.fingerprint(packet));
+        if (useful[i]) sent.add(id);
+        const { status } = await postPacket(packet);
+        if (status === 202 && useful[i]) drop.through[i] = true;
+        if (status !== 202) {
+          sent.delete(id);
+          if (drop.through.every(Boolean)) break; // only filler was refused, so the message is on its way
+          const half = drop.through.includes(true) ? ' One half is already on its way. Send again to finish it.' : '';
+          if (status === 429) return note('send-note', TOO_FAST + half);
+          if (status === 503) return note('send-note', `The station is crowded and can't take this message now. Your message is still here. Try again later.${half}`);
+          throw new Error();
+        }
+      }
+      const { dropId } = drop;
+      if (real) drop = null;
+      if (!real) return note('send-note', "One of those call signs isn't on the station's list. Check them for typos, or ask that person to unlock ColdFreq or send you their full invite link.");
+      keepKeys(new Map([[to, key], [to2, key2]]));
+      clearText();
+      return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.`);
+    }
+    // Proofs use this device's clock. The station could set its own ahead and air the message days later.
+    note('send-note', 'Solving anti-flood stamp and locking packet');
+    const packet = sealTo(key, text, code && ((body) => prove(unhex(code), from, to, Math.floor(Date.now() / 1000 / c.SLOT_SECONDS), body)));
+    const id = hex(c.fingerprint(packet));
+    sent.add(id);
+    const { status } = await postPacket(packet);
+    if (status !== 202) sent.delete(id);
+    if (status === 429) return note('send-note', TOO_FAST);
+    if (status === 503) return note('send-note', "The station is crowded and can't take this message now. Your message is still here. Try again later.");
+    if (status !== 202) throw new Error();
+    if (!key) {
+      sent.delete(id);
+      return note('send-note', "That call sign isn't on the station's list. Check it for typos, or ask its owner to unlock ColdFreq or send you their full invite link.");
+    }
+    keepKeys(new Map([[to, key]]));
+    clearText();
+    note('send-note', `Locked${code ? ' with your proof' : ''} and waiting for a slot. This page will tell you when it airs.`);
+  } catch {
+    note('send-note', "That didn't reach the station. Your message is still here, so try again.");
+  } finally {
+    $('send-button').disabled = false;
+  }
+};
+
+// ---- receiver waterfall, S-meter, raw wire inspector & 1-click demo
+
+const scopeCanvas = $('scope');
+const scopeCtx = scopeCanvas ? scopeCanvas.getContext('2d') : null;
+const wfCanvas = document.createElement('canvas');
+wfCanvas.width = 420;
+wfCanvas.height = 58;
+const wfCtx = wfCanvas.getContext('2d');
+let scopeTick = 0;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function updateSMeter(level) {
+  const bars = $('smeter-bars')?.children;
+  if (!bars) return;
+  const lit = Math.max(1, Math.min(bars.length, Math.round(level * bars.length)));
+  for (let i = 0; i < bars.length; i++) {
+    bars[i].className = i < lit ? (i >= 8 ? 'hot' : 'lit') : '';
+  }
+  const labels = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', '+20'];
+  if ($('smeter-val')) $('smeter-val').textContent = labels[lit - 1];
+}
+
+function drawScope() {
+  if (!scopeCtx) return;
+  const w = scopeCanvas.width;
+  const h = scopeCanvas.height;
+  const waveH = 34;
+  const wfY = waveH;
+  const wfH = h - wfY;
+  scopeTick++;
+
+  const slot = slotNow();
+  const at = now() - slot * c.SLOT_SECONDS;
+  const activeTx = onAir?.slot === slot && at >= 0.4 && at <= MESSAGE_OVER;
+  const wave = listening ? readWave() : null;
+
+  let energy = activeTx ? 0.58 + 0.16 * Math.sin(scopeTick * 0.19) : 0.34 + 0.08 * Math.sin(scopeTick * 0.07);
+  if (wave) {
+    let peak = 0;
+    for (let i = 0; i < wave.length; i++) peak = Math.max(peak, Math.abs(wave[i] - 128) / 128);
+    energy = Math.min(1, 0.38 + peak * 1.45);
+  }
+  if (scopeTick % 4 === 0) updateSMeter(energy);
+
+  // Scroll waterfall down by 1px every 2 frames
+  if (wfCtx && (!reduceMotion.matches || scopeTick === 1) && scopeTick % 2 === 0) {
+    wfCtx.drawImage(wfCanvas, 0, 1);
+    const cols = wfCanvas.width;
+    const carrierX = Math.floor(cols * 0.285);
+    for (let x = 0; x < cols; x += 3) {
+      const dist = Math.abs(x - carrierX);
+      const carrier = Math.exp(-(dist * dist) / (activeTx ? 260 : 120)) * energy;
+      const sideband = Math.exp(-((x - (carrierX + 18)) ** 2) / 90) * (activeTx ? energy * 0.65 : 0.08);
+      const noise = Math.random() * 0.14;
+      const v = Math.min(1, carrier + sideband + noise);
+      const r = Math.floor(22 + v * 228);
+      const g = Math.floor(17 + v * 155);
+      const b = Math.floor(11 + v * 46);
+      wfCtx.fillStyle = `rgb(${r},${g},${b})`;
+      wfCtx.fillRect(x, 0, 3, 1);
+    }
+  }
+
+  scopeCtx.clearRect(0, 0, w, h);
+  if (wfCtx) scopeCtx.drawImage(wfCanvas, 0, wfY, w, wfH);
+
+  // Divider line between scope and waterfall
+  scopeCtx.strokeStyle = 'rgba(242, 169, 59, 0.22)';
+  scopeCtx.lineWidth = 1;
+  scopeCtx.beginPath();
+  scopeCtx.moveTo(0, wfY);
+  scopeCtx.lineTo(w, wfY);
+  scopeCtx.stroke();
+
+  // Top waveform
+  scopeCtx.strokeStyle = listening ? '#f2a93b' : 'rgba(242, 169, 59, 0.62)';
+  scopeCtx.lineWidth = listening ? 1.8 : 1.25;
+  scopeCtx.beginPath();
+  if (wave) {
+    const step = w / (wave.length - 1);
+    for (let i = 0; i < wave.length; i++) {
+      const v = (wave[i] - 128) / 128;
+      const y = waveH / 2 + v * (waveH * 0.44);
+      if (i === 0) scopeCtx.moveTo(0, y);
+      else scopeCtx.lineTo(i * step, y);
+    }
+  } else {
+    const pts = 120;
+    for (let i = 0; i <= pts; i++) {
+      const x = (i / pts) * w;
+      const amp = activeTx ? 5.5 : 2.2;
+      const y = waveH / 2 + Math.sin(i * 0.35 + scopeTick * 0.18) * amp * Math.sin((i / pts) * Math.PI) + (Math.random() - 0.5) * 1.6;
+      if (i === 0) scopeCtx.moveTo(x, y);
+      else scopeCtx.lineTo(x, y);
+    }
+  }
+  scopeCtx.stroke();
+  if (!reduceMotion.matches) requestAnimationFrame(drawScope);
+}
+
+function drawWire(raw, label) {
+  if (!raw || !$('wire-hex')) return;
+  if ($('wire-slot')) $('wire-slot').textContent = `${label} · ${raw.length} B`;
+  const kemHex = hex(raw.subarray(0, 1120)).match(/.{1,32}/g).join(' ');
+  const bodyHex = hex(raw.subarray(1120)).match(/.{1,32}/g).join(' ');
+  const s1 = Object.assign(document.createElement('span'), { className: 'hx-kem', textContent: kemHex + ' ' });
+  const s2 = Object.assign(document.createElement('span'), { className: 'hx-body', textContent: bodyHex });
+  $('wire-hex').replaceChildren(s1, s2);
+}
+
+if ($('wire-toggle')) {
+  $('wire-toggle').onclick = () => {
+    const open = $('wire-panel').hidden;
+    $('wire-panel').hidden = !open;
+    $('wire-toggle').setAttribute('aria-expanded', String(open));
+    if (open && onAir?.raw) drawWire(onAir.raw, `SLOT #${onAir.slot}`);
+  };
+}
+
+if ($('scope-frame')) {
+  $('scope-frame').onclick = () => $('tune')?.click();
+}
+
+if ($('demo-intercept')) {
+  $('demo-intercept').onclick = () => {
+    const tmp = c.keysFromSeed(c.newSeed());
+    const call = c.callSign(tmp.publicKey);
+    const msg = `DEMO INTERCEPT FOR ${call}\nSealed in your browser with X-Wing (ML-KEM-768 + X25519), padded to ${c.PACKET_SIZE} bytes, and decrypted locally.\nEveryone hears the 25-digit fingerprint. Only the matching key opens the slip. Create a call sign below to receive real broadcasts.`;
+    const pkt = c.seal(tmp.publicKey, msg);
+    const dec = c.open(tmp.secretKey, pkt);
+    if (!dec) return;
+    const slot = slotNow() - 1;
+    const id = `demo-${hex(c.fingerprint(pkt)).slice(0, 12)}`;
+    opened = [{ slot, id, text: dec.text, demo: true }, ...opened.filter((x) => !String(x.id).startsWith('demo-'))];
+    drawWire(pkt, 'DEMO INTERCEPT');
+    if ($('wire-panel')?.hidden) $('wire-toggle')?.click();
+    $('inbox-section').hidden = false;
+    drawInbox();
+    $('inbox-section').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+}
+
+function setLiveUI(on) {
+  $('receiver')?.setAttribute('data-live', String(on));
+  $('lamp')?.classList.toggle('on', on);
+  if ($('scope-tag')) $('scope-tag').textContent = on ? 'SIGNAL LOCKED · AUDIO LIVE' : 'STANDBY · CLICK TO UNMUTE';
+}
+
+if ($('vol')) {
+  setVolume($('vol').value);
+  $('vol').oninput = () => setVolume($('vol').value);
+}
+
+// ---- start
+
+// A phone call, another app or a sleeping computer can stop the sound without asking us.
+onRadioState((playing) => {
+  if (!listening || playing !== paused) return;
+  paused = !playing;
+  setLiveUI(playing);
+  $('tune').textContent = playing ? 'Tune out' : 'Bring back sound';
+  $('tune').setAttribute('aria-pressed', String(playing));
+  if (playing) {
+    soundSlot = 0; // what was queued is late now, so start again from here
+    sound();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (paused && !document.hidden) resumeRadio();
+});
+
+$('tune').onclick = async () => {
+  if (paused) { // start over, since some browsers never bring a stopped one back
+    stopRadio();
+    paused = listening = false;
+    soundSlot = 0;
+  }
+  if (listening) {
+    listening = false;
+    soundSlot = 0; // so tuning back in picks up mid-broadcast
+    stopRadio();
+    setLiveUI(false);
+  } else {
+    $('tune').disabled = true;
+    try {
+      const started = await startRadio();
+      if (!started) { $('tune').disabled = false; return; }
+      listening = introDue = true;
+      setLiveUI(true);
+      sound();
+    } catch {
+      $('tune').disabled = false;
+      $('tune').textContent = 'No sound. Try again';
+      return;
+    }
+    $('tune').disabled = false;
+  }
+  $('tune').textContent = listening ? 'Tune out' : 'Tune in';
+  $('tune').setAttribute('aria-pressed', String(listening));
+};
+
+function begin() {
+  const plain = parseSeed(store.get('seed') ?? '');
+  if (store.get('vault')) return show('locked');
+  if (!plain) return show('no-sign');
+  choosePassphrase({ seed: plain, inbox: store.get('inbox') ?? [], erased: store.get('erased') ?? [], from: slotNow() - KEEP, done: 'Your call sign is locked now.' });
+  $('upgrade').hidden = false;
+}
+
+// One tab at a time. Two would overwrite each other's vault, undoing a new passphrase or a delete.
+// The browser frees the lock when the tab closes, and the next one in line carries on.
+if (navigator.locks) {
+  const waiting = setTimeout(() => show('busy'), 500);
+  navigator.locks.request('numbers-station', () => {
+    clearTimeout(waiting);
+    begin();
+    return new Promise(() => {});
+  });
+} else {
+  show('insecure'); // browsers only offer locks on https and localhost
+}
+const checkPuzzle = startPuzzle({
+  store,
+  now: () => now() * 1000,
+  address: STATION || location.origin,
+  async load(n) {
+    const res = await call(`/api/puzzle${n ? `?n=${n}` : ''}`);
+    if (res.status !== 200 && res.status !== 204) throw new Error('puzzle');
+    return res.status === 200 ? JSON.parse(new TextDecoder().decode(await readBytes(res, 10_000))) : null;
+  },
+});
+if ($('origin-toggle')) {
+  const togglePanel = (panelId, btnId, otherPanelId, otherBtnId, open) => {
+    $(panelId).hidden = !open;
+    $(btnId).setAttribute('aria-expanded', String(open));
+    if (open && $(otherPanelId)) {
+      $(otherPanelId).hidden = true;
+      $(otherBtnId)?.setAttribute('aria-expanded', 'false');
+    }
+  };
+  $('origin-toggle').onclick = () => togglePanel('origin-panel', 'origin-toggle', 'lab-panel', 'lab-toggle', $('origin-panel').hidden);
+  if ($('origin-close')) $('origin-close').onclick = () => { togglePanel('origin-panel', 'origin-toggle', 'lab-panel', 'lab-toggle', false); $('origin-toggle').focus(); };
+  if ($('lab-toggle')) $('lab-toggle').onclick = () => togglePanel('lab-panel', 'lab-toggle', 'origin-panel', 'origin-toggle', $('lab-panel').hidden);
+  if ($('lab-close')) $('lab-close').onclick = () => { togglePanel('lab-panel', 'lab-toggle', 'origin-panel', 'origin-toggle', false); $('lab-toggle').focus(); };
+  if ($('lab-wire')) $('lab-wire').onclick = () => {
+    togglePanel('lab-panel', 'lab-toggle', 'origin-panel', 'origin-toggle', false);
+    if ($('wire-panel')?.hidden) $('wire-toggle')?.click();
+    $('wire-toggle')?.focus({ preventScroll: true });
+    $('wire-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  if ($('lab-demo')) $('lab-demo').onclick = () => {
+    togglePanel('lab-panel', 'lab-toggle', 'origin-panel', 'origin-toggle', false);
+    $('demo-intercept')?.focus({ preventScroll: true });
+    $('demo-intercept')?.click();
+  };
+}
+
+const checkExercise = startExercise({
+  store,
+  now: () => now() * 1000,
+  address: STATION || location.origin,
+  async load() {
+    const res = await call('/api/exercise');
+    if (res.status !== 200 && res.status !== 204) throw new Error('exercise');
+    if (res.status === 204) return null;
+    const data = JSON.parse(new TextDecoder().decode(await readBytes(res, 20_000)));
+    if (!Array.isArray(data?.stages) || !Array.isArray(data.roster)) throw new Error('exercise');
+    return data;
+  },
+  async submitClear(payload) {
+    const res = await call('/api/exercise/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 409) return { ok: false, error: new TextDecoder().decode(await readBytes(res, 100)) === 'taken' ? "That name is on the roster already. If it isn't yours, pick another." : 'The roster for this exercise is full.' };
+    if (res.status === 429) return { ok: false, error: 'Too many attempts from your network. Try again in a few minutes.' };
+    if (!res.ok) return { ok: false, error: 'Station rejected the proof.' };
+    return JSON.parse(new TextDecoder().decode(await readBytes(res, 20_000)));
+  },
+});
+last = slotNow() - LOG_ROWS;
+drawScope();
+drawInbox();
+readInvite();
+update();
+setInterval(frame, 100);

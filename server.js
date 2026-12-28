@@ -1,0 +1,351 @@
+import http from 'node:http';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
+import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint, seal } from './src/crypto.js';
+import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
+import { packSlot, slotSize } from './src/feed.js';
+import { DEFAULT_POW_BITS, POW_BITS_MAX, verifyPow } from './src/pow.js';
+
+const KEEP_SLOTS = (24 * 3600) / SLOT_SECONDS;
+export const PER_SLOT = 5; // broadcasts in every slot, messages or not. The page accepts up to PER_SLOT_MAX.
+const QUEUE_MAX = 500;
+const CROWDED = 100; // waiting messages. Past this, SEND_CROWDED keeps places for people who haven't sent lately.
+// shortcut: listeners download the whole call sign list before sending (6 MB when full), split it into fixed blocks past 5,000
+const KEYS_MAX = 5000;
+const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
+
+const MINUTE = 60_000;
+const REQUESTS = { name: 'request', max: 3000, window: 10 * MINUTE };
+const DOWNLOADS = { name: 'bytes', max: 150e6, window: 10 * MINUTE };
+// Bytes on their way out at once, for one network and for everyone. The station has 512 MB of memory.
+const HOLD_NETWORK = 20e6;
+const HOLD_STATION = 150e6;
+// How long a visitor may take over one reply. The page itself gives up on broadcasts and keys after 15 seconds.
+const READ_MAX = 20_000;
+// About five messages a minute air. The hourly rule stops one or two networks keeping the queue crowded,
+// and the crowded rule stops a few dozen keeping it full.
+const SEND = [{ name: 'send', max: 10, window: 10 * MINUTE }, { name: 'send-hour', max: 30, window: 60 * MINUTE }];
+const SEND_CROWDED = { name: 'send-crowded', max: 2, window: 60 * MINUTE };
+const EXERCISE = [{ name: 'exercise', max: 3, window: 10 * MINUTE }, { name: 'exercise-day', max: 5, window: 24 * 60 * MINUTE }];
+const ROSTER_MAX = 50; // names per exercise
+const REGISTER = [{ name: 'key', max: 5, window: 10 * MINUTE }, { name: 'key-day', max: 20, window: 24 * 60 * MINUTE }];
+
+// The names this station answers to, which stops other sites posing as it. HOSTNAMES adds the public ones.
+const LOCAL = ['localhost', '127.0.0.1'];
+export const parseHosts = (text = '') => new Set([...LOCAL, ...text.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)]);
+// Our browser extension, by ID. A web page can't fake this Origin.
+const EXTENSIONS = new Set(['chrome-extension://cdjbkajnfkfgapfjamjjkfeedcbcodeb']);
+
+const PUBLIC = new URL('./public/', import.meta.url);
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wav: 'audio/wav', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain' };
+const FILES = new Set(['index.html', 'guide.html', 'privacy.html', 'terms.html', 'contact.html', 'robots.txt', 'share.png', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts/display.woff2', 'fonts/body.woff2', 'fonts/mono.woff2',
+  ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'break', 'end', 'intro', 'preamble'].map((n) => `voice/${n}.wav`)]);
+const NOT_FOUND = readFileSync(new URL('404.html', PUBLIC));
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Cross-Origin-Opener-Policy': 'same-origin', // or a site that opened ours could change the address, and with it who a message goes to
+  'Cache-Control': 'no-store',
+};
+
+export const slotAt = (ms) => Math.floor(ms / 1000 / SLOT_SECONDS);
+
+function shuffled(n) {
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysMax = KEYS_MAX) {
+  const db = new DatabaseSync(dbPath);
+  // The queue holds no time and no sender. secure_delete wipes a row's bytes once it has aired.
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;');
+  // The older formats' tables, whose packets can't be read any more. If the format changes again, give these new names too,
+  // so the last version can still start if you have to go back to it.
+  db.exec('DROP TABLE IF EXISTS aired; DROP TABLE IF EXISTS queue; DROP TABLE IF EXISTS aired2; DROP TABLE IF EXISTS queue2;');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS aired3 (slot INTEGER NOT NULL, place INTEGER NOT NULL, id BLOB UNIQUE NOT NULL, packet BLOB NOT NULL, PRIMARY KEY (slot, place));
+    CREATE TABLE IF NOT EXISTS queue3 (id BLOB PRIMARY KEY, packet BLOB NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS keys (sign TEXT PRIMARY KEY, key BLOB NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS roster (ex TEXT NOT NULL, handle TEXT NOT NULL COLLATE NOCASE, at INTEGER NOT NULL, PRIMARY KEY (ex, handle)) WITHOUT ROWID;`);
+  const q = Object.fromEntries(Object.entries({
+    queued: 'SELECT COUNT(*) n FROM queue3',
+    pick: 'SELECT id, packet FROM queue3 LIMIT 1 OFFSET ?',
+    drop: 'DELETE FROM queue3 WHERE id = ?',
+    onAir: 'SELECT 1 FROM aired3 WHERE slot = ? LIMIT 1',
+    seen: 'SELECT 1 FROM aired3 WHERE id = ?',
+    air: 'INSERT INTO aired3 VALUES (?, ?, ?, ?)',
+    prune: 'DELETE FROM aired3 WHERE slot <= ?',
+    enqueue: 'INSERT OR IGNORE INTO queue3 VALUES (?, ?)',
+    feedCount: 'SELECT COUNT(DISTINCT slot) slots, COUNT(*) packets FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?)',
+    feed: 'SELECT slot, packet FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?) ORDER BY slot, place',
+    keyCount: 'SELECT COUNT(*) n FROM keys',
+    hasKey: 'SELECT 1 FROM keys WHERE sign = ?',
+    anyKey: 'SELECT sign FROM keys LIMIT 1 OFFSET ?',
+    dropKey: 'DELETE FROM keys WHERE sign = ?',
+    addKey: 'INSERT INTO keys VALUES (?, ?)',
+    keys: 'SELECT key FROM keys ORDER BY sign',
+    rosterCount: 'SELECT COUNT(*) n FROM roster WHERE ex = ?',
+    hasRoster: 'SELECT 1 FROM roster WHERE ex = ? AND handle = ?',
+    addRoster: 'INSERT OR IGNORE INTO roster VALUES (?, ?, ?)',
+    dropRoster: 'DELETE FROM roster WHERE ex = ? AND handle = ?',
+    roster: 'SELECT handle, at FROM roster WHERE ex = ? ORDER BY at',
+  }).map(([k, sql]) => [k, db.prepare(sql)]));
+
+  let keyList = null; // built once and reused until a key is added, since it can reach 6 MB
+
+  return {
+    close: () => db.close(),
+    // PER_SLOT packets every slot, always. Picking at random hides the order messages arrived in.
+    // Each place airs a decoy half the time even when messages wait. Otherwise anyone who kept the queue full
+    // would know every packet that wasn't theirs was real. Making them first keeps the timing equal.
+    air(slot) {
+      if (q.onAir.get(slot)) return;
+      const packets = Array.from({ length: PER_SLOT }, decoy);
+      db.exec('BEGIN');
+      try {
+        // In random order. A short queue runs out partway, and the first place is the one read aloud.
+        for (const place of shuffled(PER_SLOT)) {
+          const n = q.queued.get().n;
+          const row = n && !holdBack() ? q.pick.get(randomInt(n)) : null;
+          const packet = row?.packet ?? packets[place];
+          q.air.run(slot, place, row?.id ?? fingerprint(packet), packet);
+          if (row) q.drop.run(row.id);
+        }
+        q.prune.run(slot - KEEP_SLOTS);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    waiting: () => q.queued.get().n,
+    send(packet) {
+      const id = fingerprint(packet);
+      if (q.seen.get(id)) return 409;
+      if (q.queued.get().n >= QUEUE_MAX) return 503;
+      q.enqueue.run(id, packet);
+      return 202;
+    },
+    listed: (key) => Boolean(q.hasKey.get(callSign(key))),
+    // Once the list is full, a new key takes the place of a random one, so nobody can lock newcomers out by filling it.
+    // Going by age would mean recording visits. Whoever was dropped is listed again the next time they unlock.
+    register(key, makeRoom = true) {
+      const sign = callSign(key);
+      if (q.hasKey.get(sign)) return 204;
+      const { n } = q.keyCount.get();
+      if (n >= keysMax && !makeRoom) return 503;
+      try { seal(key, ''); } catch { return 400; }
+      db.exec('BEGIN');
+      try {
+        if (n >= keysMax) q.dropKey.run(q.anyKey.get(randomInt(n)).sign);
+        q.addKey.run(sign, key);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      keyList = null;
+      return 204;
+    },
+    feedSize(since) {
+      const { slots, packets } = q.feedCount.get(since, FEED_PAGE);
+      return slots * slotSize(0) + packets * PACKET_SIZE;
+    },
+    feed(since) {
+      const slots = new Map();
+      for (const { slot, packet } of q.feed.all(since, FEED_PAGE)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
+      return Buffer.concat([...slots].map(([slot, packets]) => packSlot(slot, packets)));
+    },
+    keys: () => (keyList ??= Buffer.concat(q.keys.all().map((r) => r.key))),
+    // Returns whether the name was added, or else why not.
+    logRoster(ex, handle, at) {
+      if (q.hasRoster.get(ex, handle)) return 'taken';
+      if (q.rosterCount.get(ex).n >= ROSTER_MAX) return 'full';
+      q.addRoster.run(ex, handle, at);
+      return 'added';
+    },
+    dropKey(sign) {
+      keyList = null;
+      return q.dropKey.run(sign).changes > 0;
+    },
+    dropRoster: (ex, handle) => q.dropRoster.run(ex, handle).changes > 0,
+    roster: (ex) => q.roster.all(ex),
+  };
+}
+
+async function readExactly(req, size) {
+  if (Number(req.headers['content-length']) !== size) return null;
+  const parts = [];
+  let total = 0;
+  for await (const part of req) {
+    total += part.length;
+    if (total > size) return null;
+    parts.push(part);
+  }
+  return total === size ? new Uint8Array(Buffer.concat(parts)) : null;
+}
+
+// The lock for a day, as JSON, or null. In review every lock can be asked for by number, approved or not.
+export function puzzleFor({ start, puzzles }, time, { review = false, ask = null } = {}) {
+  const n = review ? Number(ask ?? 1) : start ? Math.floor((time - Date.parse(start)) / 86400_000) + 1 : 0;
+  const puzzle = Object.hasOwn(puzzles, n - 1) && puzzles[n - 1];
+  if (!puzzle || !(puzzle.ok || review)) return null;
+  return JSON.stringify({ n, clues: puzzle.clues, box: puzzle.box, ...(review && { of: puzzles.length, ok: puzzle.ok }) });
+}
+
+// One exercise a week, from the locks' start date. Before there's a start date, only review mode shows one.
+export function exerciseFor(exercises, start, time, review = false) {
+  const week = start ? Math.floor((time - Date.parse(start)) / (7 * 24 * 60 * MINUTE)) : -1;
+  return exercises[review && week < 0 ? 0 : week] ?? null;
+}
+
+async function readJson(req, max) {
+  const parts = [];
+  let total = 0;
+  for await (const part of req) {
+    if ((total += part.length) > max) return null;
+    parts.push(part);
+  }
+  try { return JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { return null; }
+}
+
+// share multiplies every limit, for a station whose visitors all arrive from one address, as they do over Tor.
+export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now } = {}) {
+  const limit = createLimits(now);
+  const hold = createHolds(HOLD_NETWORK * share, HOLD_STATION);
+  const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
+  const sending = new WeakMap(); // connection -> replies still going out. One waiting behind another gets no 'close' if the visitor leaves.
+  let warned = false;
+  const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
+    const reply = (status, body = '', type = 'text/plain') => {
+      res.writeHead(status, { ...HEADERS, 'Content-Type': type, 'X-Station-Time': String(Date.now()), 'X-ColdFreq-PoW-Bits': String(powBits) });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    };
+    try {
+      const forwarded = req.headers['x-forwarded-for'];
+      const who = visitorAddress(req.socket.remoteAddress, forwarded, proxies);
+      if (forwarded && !warned && who === visitorAddress(req.socket.remoteAddress, '', proxies)) {
+        warned = true;
+        console.warn('Ignored an X-Forwarded-For header. If it came from your proxy, check that PROXIES lists it and that it sends plain addresses. Until then its visitors share one set of limits.');
+      }
+      // Another site loading ours in the background would use up the visitor's limits. Links still work.
+      if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document') return reply(403);
+      if (!take(who, [REQUESTS])) return reply(429);
+      // body() makes the reply, and only runs once there's room for it.
+      const download = (bytes, body, type = 'application/octet-stream') => {
+        const release = hold(who, bytes);
+        if (release === 'station') return reply(503);
+        if (release === 'network') return reply(429);
+        const late = setTimeout(() => req.socket.resetAndDestroy(), READ_MAX); // a plain close leaves Linux holding what wasn't read
+        const done = () => { if (open.delete(done)) { clearTimeout(late); release(); } };
+        const open = sending.get(req.socket).add(done);
+        res.once('close', done);
+        return take(who, [DOWNLOADS], bytes) ? reply(200, body(), type) : reply(429);
+      };
+      const host = `http://${req.headers.host}`;
+      if (!URL.canParse(host) || !hosts.has(new URL(host).hostname)) return reply(421);
+      if (!URL.canParse(req.url, 'http://station')) return reply(400);
+      const url = new URL(req.url, 'http://station');
+      if (req.method === 'POST') {
+        const { origin } = req.headers;
+        if (!EXTENSIONS.has(origin) && (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.host)) return reply(403);
+        if (url.pathname === '/api/exercise/clear') {
+          if (!take(who, EXERCISE)) return reply(429);
+          const body = await readJson(req, 512);
+          const ex = exerciseFor(exercises, puzzles.start, Date.now(), review);
+          const handle = cleanHandle(body?.handle);
+          const proof = body?.proof;
+          if (!ex || body?.id !== ex.id || !validHandle(handle) || typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof)) return reply(400);
+          if (!timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(rosterProof(ex.clearKey, handle), 'hex'))) return reply(403);
+          const result = station.logRoster(ex.id, handle, Date.now());
+          return result === 'added' ? reply(200, JSON.stringify({ ok: true, roster: station.roster(ex.id) }), 'application/json') : reply(409, result);
+        }
+        const size = { '/api/send': PACKET_SIZE, '/api/keys': PUBLIC_KEY_SIZE }[url.pathname];
+        if (!size) return reply(404);
+        const body = await readExactly(req, size);
+        if (!body) return reply(400);
+        if (url.pathname === '/api/keys') {
+          // Every visit registers again, so a key we already hold must not use up the limit.
+          if (station.listed(body)) return reply(204);
+          return reply(take(who, REGISTER) ? station.register(body) : 429);
+        }
+        if (powBits && !verifyPow(body, req.headers['x-coldfreq-pow'], powBits)) return reply(428);
+        const waiting = station.waiting();
+        if (waiting >= QUEUE_MAX) return reply(503); // before counting it against the sender
+        const crowded = waiting >= CROWDED;
+        if (!take(who, [...SEND, { ...SEND_CROWDED, watch: !crowded }])) return reply(crowded ? 503 : 429);
+        return reply(station.send(body));
+      }
+      if (req.method !== 'GET' && (req.method !== 'HEAD' || url.pathname.startsWith('/api/'))) return reply(405);
+      if (url.pathname === '/api/broadcasts') {
+        const since = Number(url.searchParams.get('since') ?? 0);
+        if (!Number.isSafeInteger(since) || since < 0) return reply(400);
+        return download(station.feedSize(since), () => station.feed(since));
+      }
+      if (url.pathname === '/api/keys') return download(station.keys().length, station.keys);
+      if (url.pathname === '/api/puzzle') {
+        const puzzle = puzzleFor(puzzles, Date.now(), { review, ask: url.searchParams.get('n') });
+        return puzzle ? reply(200, puzzle, 'application/json') : reply(204);
+      }
+      if (url.pathname === '/api/exercise') {
+        const ex = exerciseFor(exercises, puzzles.start, Date.now(), review);
+        if (!ex) return reply(204);
+        const { id, title, brief, stages } = ex;
+        return reply(200, JSON.stringify({ id, title, brief, stages, roster: station.roster(id) }), 'application/json');
+      }
+      const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      if (!FILES.has(file)) return url.pathname.startsWith('/api/') ? reply(404) : reply(404, NOT_FOUND, TYPES.html);
+      const path = new URL(file, PUBLIC);
+      download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), TYPES[file.split('.').pop()]);
+    } catch (err) {
+      console.error('request failed:', err.code ?? err.name); // never the address or the body
+      if (!res.headersSent) reply(500);
+      else res.destroy();
+    }
+  });
+  server.on('connection', (socket) => {
+    const open = new Set();
+    sending.set(socket, open);
+    socket.once('close', () => { for (const done of [...open]) done(); });
+  });
+  server.setTimeout(60_000); // drops connections that go quiet
+  return server;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  mkdirSync(new URL('./data/', import.meta.url), { recursive: true });
+  const station = createStation(fileURLToPath(new URL('./data/station.db', import.meta.url)));
+  let wall = Date.now(), steady = performance.now();
+  const tick = () => {
+    const jump = Math.round((Date.now() - wall - (performance.now() - steady)) / 1000);
+    if (Math.abs(jump) > 60) console.error(`The clock jumped ${jump} seconds. A jump back can stop broadcasts for as long as the jump, and a jump forward can erase the stored day. Check that time sync is on.`);
+    wall = Date.now();
+    steady = performance.now();
+    try { station.air(slotAt(Date.now())); } catch (err) { console.error('broadcast failed:', err.message); }
+    setTimeout(tick, SLOT_SECONDS * 1000 - (Date.now() % (SLOT_SECONDS * 1000)) + 5);
+  };
+  tick();
+  const port = Number(process.env.PORT ?? 5195);
+  // Set PROXIES to the addresses of any proxy in front, such as "127.0.0.1". Limits need the visitor's own address.
+  const { PROXIES, HOSTNAMES, LISTEN = '127.0.0.1' } = process.env;
+  const whole = (name, usual, max) => {
+    const n = Number(process.env[name] || usual);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw new Error(`${name} has to be a whole number up to ${max}`);
+    return n;
+  };
+  const powBits = whole('POW_BITS', DEFAULT_POW_BITS, POW_BITS_MAX);
+  const share = whole('SHARED_VISITORS', 1, 100) || 1;
+  const puzzles = JSON.parse(readFileSync(new URL('./puzzles/puzzles.json', import.meta.url)));
+  const { exercises } = JSON.parse(readFileSync(new URL('./puzzles/exercises.json', import.meta.url)));
+  // Without a public name this is somebody's own PC, so show every lock for checking.
+  createServer(station, { proxies: parseProxies(PROXIES), hosts: parseHosts(HOSTNAMES), puzzles, exercises, powBits, share, review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
+}

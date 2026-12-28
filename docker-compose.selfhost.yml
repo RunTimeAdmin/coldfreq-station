@@ -1,0 +1,54 @@
+# Hardened self-hosted ColdFreq station for clubs, CTF teams, classrooms, and Discord communities.
+# Bind to 127.0.0.1 by default behind a TLS reverse proxy (Caddy/Nginx).
+# Usage:
+#   HOSTNAMES=station.example.com PROXIES=10.77.78.1 docker compose -f docker-compose.selfhost.yml up -d --build
+services:
+  coldfreq:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    sysctls:
+      # Without this Linux holds megabytes per slow visitor, outside what server.js can count.
+      net.ipv4.tcp_wmem: "4096 16384 65536"
+    pids_limit: 128
+    ports:
+      - "${BIND:-127.0.0.1}:${PORT:-5195}:${PORT:-5195}"
+    environment:
+      LISTEN: "0.0.0.0"
+      PORT: "${PORT:-5195}"
+      HOSTNAMES: "${HOSTNAMES:-}"
+      PROXIES: "${PROXIES:-}"
+      POW_BITS: "${POW_BITS:-15}"
+    volumes:
+      - coldfreq_data:/app/data
+      - ./puzzles/puzzles.json:/app/puzzles/puzzles.json:ro
+      - ./puzzles/exercises.json:/app/puzzles/exercises.json:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||5195)+'/api/puzzle').then(r=>process.exit(r.ok||r.status===204?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  coldfreq_data:
+
+# A fixed range, so a proxy on this machine always reaches the station as 10.77.78.1.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.77.78.0/24
+          gateway: 10.77.78.1

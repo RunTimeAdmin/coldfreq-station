@@ -1,0 +1,30 @@
+{
+  "exercises": [
+    {
+      "id": "EX-00",
+      "title": "SAMPLE DRILL",
+      "brief": "A sample to replace with your own. Three questions, and each answer opens the next.",
+      "stages": [
+        {
+          "title": "Morse Check",
+          "prompt": "Three short, three long, three short. Enter the 3 letters every radio operator knows.",
+          "hint": "... --- ...",
+          "box": "9bd1fba941ea05559ed20656755931904e485245a8c69cd5b4f900953fa2fd589f89ce9ae556e077b5e3004e83d0f5de5b09ce7666347092036e1c7e1171"
+        },
+        {
+          "title": "Slot Clock",
+          "prompt": "The station broadcasts every 30 seconds. How many times is that in one hour? Enter the 3-digit number.",
+          "hint": "60 MINUTES x 2",
+          "box": "cb4de91d7eaca14001ef9bb3ca537983d964c8c2e4516935fa1a3c30d62ba72beeafa6d5fd32c3e7d82c7c86109f57cc582085c711534518cf740a33ba9f33d34bdc845b5dbce607e23d8623a24c598c7a"
+        },
+        {
+          "title": "Spelling Alphabet",
+          "prompt": "Read the first letter of each word and enter the 5-letter answer.",
+          "hint": "ROMEO · ALPHA · DELTA · INDIA · OSCAR",
+          "box": "664533f5ff43a4e3c624ef780b2f48d0506bf04c3ec93a1f2e4578abaade6e469f72bebdc51f18b847798ceded003b3acb902f460e295332b129fef4c0cf177234cbf7ac3da6a62fc69473d56d209649fb66a4afb6ec094c318f4bcabf735a374b9a0b2a27db59bc920ad4"
+        }
+      ],
+      "clearKey": "627c782d351e9dd468197f9849b2e6533360ca2ad160b3e7ef06cfa65c4acf77"
+    }
+  ]
+}

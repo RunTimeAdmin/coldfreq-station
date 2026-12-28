@@ -1,0 +1,3 @@
+This is a sample note. Yours go in puzzles/notes.txt, one on each line.
+The second sample. A clue, a joke or tomorrow's meeting place all fit here.
+The third and last sample. Run "node tools/puzzles.mjs make" after adding your own.

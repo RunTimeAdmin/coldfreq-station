@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy at ColdFreq</title>
+<meta name="description" content="What ColdFreq stores, what it can see, how long it keeps it and what stays in your browser.">
+<meta name="theme-color" content="#14181d">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><strong>COLDFREQ</strong></div>
+  <div class="bar-right"><a class="bar-btn mono" href="/index.html">STATION</a></div>
+</header>
+
+<main class="guide">
+  <p class="guide-tip">[DRAFT] Written from what the code does. A lawyer hasn't checked it.</p>
+  <h1>Privacy</h1>
+  <p class="guide-lead">ColdFreq has no accounts, cookies, ads or analytics, and never asks for your name or email. It does keep some things to work, and it can see your internet address. This page lists all of it.</p>
+  <p>ColdFreq is run by [OPERATOR NAME] ("we" below). To ask about anything here, see <a href="/contact.html">Contact</a>. Last changed December 26, 2026.</p>
+
+  <section aria-labelledby="server">
+    <h2 id="server">What the station keeps</h2>
+    <dl>
+      <div><dt>Locked messages</dt><dd>A message waits in a queue until it airs, then stays available to everyone for 24 hours so people can catch up. After that the station erases it. If the station is switched off, that waits until it's back on or we wipe it. We can't read it, and it isn't stored with a sender or a recipient. The server's weekly backup, below, can hold a copy for longer.</dd></div>
+      <div><dt>Public keys</dt><dd>Making a call sign puts its public key on a list that anyone can download. The key isn't tied to a name or an internet address. It stays until a full list swaps it out or you ask us to remove it. Deleting a call sign in your browser doesn't take its key off the list.</dd></div>
+      <div><dt>Roster names</dt><dd>If you finish a weekly exercise and add a name to the roster, we keep that name and the time you added it, and show both to everyone while that exercise is up. We keep them afterwards until we remove them.</dd></div>
+      <div><dt>Backups</dt><dd>Our own daily backup holds only the list of public keys, and we normally keep the newest seven. If the list ever shrinks by mistake, we keep the copy from before until it's sorted out. Our hosting company also backs up the whole server about once a week. Those copies hold everything on it that day: locked messages, public keys, roster names and any logged addresses. They can also show that some broadcasts were real messages. The host keeps two at the moment, so a copy can last about two weeks.</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="see">
+    <h2 id="see">What the station can see</h2>
+    <p>Like any website, the station sees the internet address you connect from. It also sees when you connect and for how long, roughly when you last checked if that was in the past day, when you send something, which public key you list when you make or unlock a call sign, and any roster name you add. It knows which broadcasts were filler. It can't see what a message says or who it's for.</p>
+    <p>Our software doesn't record any of this against your address, but whoever runs a server could make it do so.</p>
+    <p>To stop floods, it counts requests by internet address. Those counts are held in memory for up to a day and are gone if the station restarts. The station doesn't write addresses to a log. When a request fails, the web server in front of it can log your address, the time, what was requested and your browser type. We use that only to fix faults and deal with attacks. Old entries are overwritten as the log fills up, not on a set date.</p>
+    <p>Our server is in Boston, in the United States, and is rented from Hostinger. As the host, Hostinger can see network traffic to and from the server, holds the weekly backups and could technically reach anything stored on it. If you're outside the United States, your data goes there.</p>
+  </section>
+
+  <section aria-labelledby="browser">
+    <h2 id="browser">What stays in your browser</h2>
+    <p>Your private key, contacts, code words, opened messages and a list of the ones you've erased are saved in this browser, locked with your passphrase. None of it is sent to us, and we can't recover it.</p>
+    <p>A few things are saved without the passphrase: the last broadcast you checked, your progress, answers and streak in the daily lock and weekly exercise, and any roster name you added. <b>Delete</b> removes your call sign, contacts and messages. The game data stays. To remove that too, clear this site's data in your browser's settings.</p>
+    <p>An invite link holds your call sign and, unless you copy the short one, your public key. Anyone who sees it, including the app you send it through, can write to you. A full link keeps working even if your key is taken off the list.</p>
+  </section>
+
+  <section aria-labelledby="share">
+    <h2 id="share">Who else gets it</h2>
+    <p>Locked messages, public keys and roster names go to everyone who uses the site, because that's how it works. Anyone can save them, and we can't get those copies back. We don't sell anything about you or share it with advertisers. Fonts, sounds and code come from our own server, or from the browser extension if you use that. We don't track you across other sites, so a Do Not Track signal changes nothing here.</p>
+    <p>A court or government could order us to hand over what we have, which is what this page lists. We could also be ordered to start recording more, such as addresses.</p>
+  </section>
+
+  <section aria-labelledby="choices">
+    <h2 id="choices">Your choices</h2>
+    <p>Write to us to have a roster name or a public key removed. Tell us the name or the call sign. We can't check that a call sign is yours. A key comes back if you unlock that call sign here again, or if someone who has a copy lists it. Copies in backups go as the backups are replaced.</p>
+    <p>Writing to us links your email address to that call sign, so use an address you don't mind us seeing.</p>
+    <p>Depending on where you live, you may have a legal right to see, correct or delete what's held about you, and to complain to your data protection authority. We often can't tell which data is yours, because we don't know who anyone is.</p>
+    <p>ColdFreq isn't meant for anyone under 16.</p>
+  </section>
+
+  <section aria-labelledby="changes">
+    <h2 id="changes">Changes</h2>
+    <p>If this page changes, the date at the top changes with it. If you write to us, we keep your message for as long as we need it to deal with it.</p>
+  </section>
+</main>
+<footer class="foot">
+  <nav aria-label="About this site">
+    <a href="/guide.html">Guide</a>
+    <a href="/privacy.html">Privacy</a>
+    <a href="/terms.html">Terms</a>
+    <a href="/contact.html">Contact</a>
+  </nav>
+</footer>
+</body>
+</html>

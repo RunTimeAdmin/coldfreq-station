@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColdFreq: secret messages on a numbers station</title>
+<meta name="description" content="A voice reads numbers all day. Anyone can listen. Some of them are messages, and only one person can read each one.">
+<!-- Shown when a link is shared. These need whole addresses, so a station of your own needs its own here. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ColdFreq">
+<meta property="og:url" content="https://coldfreq.com/">
+<meta property="og:title" content="Everyone hears it. One person can read it.">
+<meta property="og:description" content="A voice reads numbers all day. Some of them are messages, and only one person can read each one.">
+<meta property="og:image" content="https://coldfreq.com/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ColdFreq: 25 amber digits on a radio dial, under the words Everyone hears it. One person can read it.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#14181d">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <span class="lamp" id="lamp" aria-hidden="true"></span>
+    <strong>COLDFREQ</strong>
+    <span id="band-pill" class="band mono">HF 5195 kHz · USB</span>
+    <span id="cond-badge" class="cond mono">COND 5 · ROUTINE WATCH</span>
+  </div>
+  <div class="bar-right">
+    <span id="rank-pill" class="rank-pill mono" title="Local Service Record">E-2 · AIRMAN</span>
+    <a class="bar-btn mono" href="/guide.html" target="_blank" rel="noopener">GUIDE</a>
+    <button id="lab-toggle" class="bar-btn mono" type="button" aria-expanded="false" aria-controls="lab-panel">LAB</button>
+    <button id="origin-toggle" class="bar-btn mono" type="button" aria-expanded="false" aria-controls="origin-panel">ORIGIN</button>
+    <span id="clock" class="mono">--:--:-- UTC</span>
+  </div>
+</header>
+
+<section id="lab-panel" class="origin-panel" aria-labelledby="lab-title" hidden>
+  <div class="origin-inner">
+    <div class="origin-head">
+      <h2 id="lab-title">Post-Quantum &amp; Traffic-Padding Lab</h2>
+      <button id="lab-close" class="bar-btn mono" type="button">CLOSE</button>
+    </div>
+    <p>ColdFreq is a live teaching workbench for network and security engineers. Every 30-second broadcast demonstrates post-quantum encapsulation, fixed-size traffic padding, decoy cover traffic, and split-knowledge authentication in real time.</p>
+    <div class="pkt-diagram mono" aria-label="2,138-byte X-Wing packet structure">
+      <div class="pkt-seg seg-kem"><span>1,120 B</span><small>X-Wing KEM (ML-KEM-768 + X25519)</small></div>
+      <div class="pkt-seg seg-body"><span>1,000 B</span><small>Text + Optional Proof + Zero Padding</small></div>
+      <div class="pkt-seg seg-proof"><span>18 B</span><small>Length + Tag</small></div>
+    </div>
+    <div class="lab-grid">
+      <div>
+        <h3>1. Fixed-Size Traffic Padding</h3>
+        <p>Whether you send "ok" or a 1,000-byte dispatch, the packet on the wire is always 2,138 bytes. Empty slots and half of all queued slots air decoys sealed to throwaway keys.</p>
+      </div>
+      <div>
+        <h3>2. Everyone Downloads Everything</h3>
+        <p>Senders fetch the whole public-key list and listeners fetch every slot, so the station isn't told who a message is for. It still sees your internet address and when you send.</p>
+      </div>
+      <div>
+        <h3>3. Two-Person Split Knowledge</h3>
+        <p>Two-person mode encrypts the message with a random 32-byte key K, splits K via XOR (Share A ⊕ Share B = K), and airs two normal X-Wing packets. One half alone can't open it, though it does show how long the message is.</p>
+      </div>
+    </div>
+    <div class="row">
+      <button id="lab-wire" type="button">Inspect live 2,138 B packet</button>
+      <button id="lab-demo" class="primary" type="button">Run 1-click X-Wing intercept</button>
+    </div>
+  </div>
+</section>
+
+<section id="origin-panel" class="origin-panel" aria-labelledby="origin-title" hidden>
+  <div class="origin-inner">
+    <div class="origin-head">
+      <h2 id="origin-title">Origin</h2>
+      <button id="origin-close" class="bar-btn mono" type="button">CLOSE</button>
+    </div>
+    <p>Inspired by 1980s military HF radio broadcasts: the signal went out to everyone at once, and only the crew with the right authenticator could read it. Everything else was just numbers in the static.</p>
+    <p>ColdFreq rebuilds that idea for the modern web with post-quantum X-Wing encryption, fixed-size 2,138-byte packets, filler in at least half the places on average, two-person split-knowledge drops, and no accounts.</p>
+    <p class="origin-sig mono">INSPIRED BY 1980S MILITARY HF RADIO · NO ACCOUNTS</p>
+  </div>
+</section>
+
+<main>
+  <section class="air" aria-labelledby="title">
+    <div class="lead">
+      <div class="headline">
+        <p class="eyebrow mono">POST-QUANTUM NUMBERS STATION · 5 BROADCASTS / 30S</p>
+        <h1 id="title"><span>Everyone hears it.</span> <span>One person can read it.</span></h1>
+      </div>
+      <div class="controls">
+        <button id="tune" class="rocker" type="button" aria-pressed="false">Tune in</button>
+        <button id="demo-intercept" class="demo-btn" type="button">1-click demo</button>
+        <label class="vol-wrap" for="vol">
+          <span class="mono">GAIN</span>
+          <input id="vol" type="range" min="0" max="1" step="0.05" value="0.9" aria-label="Receiver volume">
+        </label>
+      </div>
+    </div>
+
+    <div class="receiver" id="receiver" data-live="false">
+      <div class="dial-bar">
+        <div class="dial-top">
+          <div class="dial-scale mono" aria-hidden="true">
+            <span>4625</span>
+            <span class="ch-on">5195 kHz</span>
+            <span>6925</span>
+            <span>8410</span>
+            <span>11175</span>
+          </div>
+          <div class="smeter mono" aria-hidden="true">
+            <span class="smeter-lbl">SIG</span>
+            <div class="smeter-bars" id="smeter-bars">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <span id="smeter-val">S7</span>
+          </div>
+        </div>
+        <div class="dial-rail" aria-hidden="true">
+          <div class="ticks"></div>
+          <div class="needle" id="needle"></div>
+        </div>
+      </div>
+
+      <div class="scope-frame" id="scope-frame" title="Click to toggle live shortwave audio">
+        <canvas id="scope" width="840" height="92" aria-hidden="true"></canvas>
+        <span class="scope-tag mono" id="scope-tag">STANDBY · CLICK TO UNMUTE</span>
+      </div>
+
+      <div id="digits" class="digits mono" role="img" aria-label="Waiting for the next broadcast"></div>
+
+      <div class="status-board mono" aria-label="Station status board">
+        <div><span>SLOT</span><strong id="board-slot">------</strong></div>
+        <div><span>PHASE</span><strong id="board-phase">STANDBY</strong></div>
+        <div class="board-count"><span>NEXT BROADCAST</span><strong id="board-next">--s</strong><i class="board-bar" aria-hidden="true"><b id="board-bar"></b></i></div>
+        <div><span>CONDITION</span><strong id="board-cond">COND 5</strong></div>
+        <div><span>EXERCISE</span><strong id="board-ex">--</strong></div>
+      </div>
+
+      <div class="receiver-foot">
+        <div class="track"><div id="progress"></div></div>
+        <div class="status-row">
+          <p id="state" class="state mono">Finding the station</p>
+          <p id="alert" class="sr-only" role="status"></p>
+          <div class="telemetry mono">
+            <span id="countdown">NEXT TX --s</span>
+            <span id="scan-stat">5 PKTS / SLOT</span>
+            <button id="wire-toggle" class="wire-btn mono" type="button" aria-expanded="false" aria-controls="wire-panel">Raw wire (2,138 B)</button>
+          </div>
+        </div>
+        <div id="wire-panel" class="wire-panel mono" hidden>
+          <div class="wire-legend">
+            <span><i class="swatch kem"></i>1,120 B X-Wing KEM (ML-KEM-768 + X25519)</span>
+            <span><i class="swatch body"></i>1,018 B ChaCha20-Poly1305 Payload</span>
+            <span id="wire-slot" class="wire-slot">SLOT --</span>
+          </div>
+          <pre id="wire-hex" class="wire-hex"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="start-path" aria-label="First visit">
+    <p class="start-label mono">FIRST TIME ON THIS FREQUENCY</p>
+    <ol>
+      <li><a href="#receiver" data-tune><span class="step mono">01</span><strong>Tune in</strong><span>Turn on the receiver and hear the voice read the numbers.</span></a></li>
+      <li><a href="#sign-title"><span class="step mono">02</span><strong>Get a call sign</strong><span>Made in this browser. No name, email or wallet.</span></a></li>
+      <li><a href="/guide.html" target="_blank" rel="noopener"><span class="step mono">03</span><strong>Read the guide</strong><span>Every step, from your first message to fixing problems. Opens in a new tab.</span></a></li>
+      <li><a href="#puzzle"><span class="step mono">04</span><strong>Try today's lock</strong><span>Everyone gets the same five-digit lock, or take the weekly exercise.</span></a></li>
+    </ol>
+  </nav>
+
+  <section id="inbox-section" class="inbox" aria-labelledby="inbox-title" hidden>
+    <div class="slip-head">
+      <h2 id="inbox-title">Decoded for you</h2>
+      <div class="slip-actions">
+        <span class="stamp mono">DECODED · LOCAL ONLY</span>
+        <button id="erase-all" type="button" hidden>Erase all</button>
+      </div>
+    </div>
+    <ul id="inbox" aria-live="polite"></ul>
+  </section>
+
+  <section id="puzzle" class="puzzle" aria-labelledby="lock-title" hidden>
+    <div class="puzzle-info">
+      <div class="panel-head">
+        <h2 id="lock-title">Today's lock</h2>
+        <span class="badge mono">DAILY CIPHER · 00:00 UTC</span>
+      </div>
+      <p>Everyone gets the same lock and a new one goes up at 00:00 UTC. It opens with five digits, and none of them repeats.</p>
+      <h3 id="clues-title">These codes failed</h3>
+      <ul id="clues" aria-labelledby="clues-title"></ul>
+      <div class="scratch-wrap">
+        <span class="scratch-lbl mono">SCRATCHPAD · TAP TO CROSS OUT</span>
+        <div id="scratchpad" class="scratchpad mono" role="group" aria-label="Eliminate digits"></div>
+      </div>
+      <p class="legend">In place means the right digit on the right ring. Misplaced means the lock has that digit on another ring.</p>
+    </div>
+    <div class="puzzle-stage">
+      <div id="lock" class="lock flat">
+        <canvas id="lock-canvas" aria-hidden="true"></canvas>
+        <div id="rings" role="group" aria-label="The lock's five rings"></div>
+      </div>
+      <form id="lock-form">
+        <button class="primary" type="submit">Try it</button>
+        <p>Drag a ring, or tap the number above or below. Arrow and number keys work too.</p>
+      </form>
+      <div id="lock-prize" hidden>
+        <p id="lock-meta" class="lock-meta mono"></p>
+        <p id="lock-words" tabindex="-1"></p>
+        <button id="lock-copy" type="button">Copy share card</button>
+      </div>
+      <p id="lock-note" class="note" role="status"></p>
+      <button id="lock-new" type="button" hidden>Get the new lock</button>
+      <div id="lock-review" class="row" hidden>
+        <button id="lock-back" type="button">Back</button>
+        <button id="lock-next" type="button">Next</button>
+        <span id="lock-status" class="mono"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="exercise" class="exercise" aria-labelledby="ex-title" hidden>
+    <div class="ex-main">
+      <div class="panel-head">
+        <h2 id="ex-title">Weekly Command Exercise</h2>
+        <span class="badge mono">3-STAGE DRILL</span>
+      </div>
+      <p id="ex-brief" class="ex-brief"></p>
+      <ol id="ex-steps" class="ex-steps"></ol>
+      <form id="ex-form" class="ex-form">
+        <label for="ex-answer">Enter stage authenticator</label>
+        <div class="with-button">
+          <input id="ex-answer" class="mono" autocomplete="off" spellcheck="false" maxlength="40" placeholder="CODEWORD OR DIGITS" required>
+          <button class="primary" type="submit">Authenticate</button>
+        </div>
+      </form>
+      <div id="ex-cleared" class="ex-cleared" hidden>
+        <p id="ex-final-msg" class="ex-final-msg"></p>
+        <form id="ex-roster-form" class="ex-roster-form">
+          <label for="ex-handle">Log disposable operator handle (never your private call sign)</label>
+          <div class="with-button">
+            <input id="ex-handle" class="mono" autocomplete="off" spellcheck="false" maxlength="24" placeholder="e.g. WATCH-07" required>
+            <button id="ex-roster-btn" class="primary" type="submit">Log to roster</button>
+          </div>
+        </form>
+        <button id="ex-copy" type="button">Copy exercise share card</button>
+      </div>
+      <p id="ex-note" class="note" role="status"></p>
+      <button id="ex-new" type="button" hidden>Get the new exercise</button>
+    </div>
+    <aside class="ex-aside">
+      <div class="panel-head">
+        <h3>Public Operator Roster</h3>
+        <span class="badge mono">DISPOSABLE HANDLES</span>
+      </div>
+      <p id="record-summary" class="record-summary mono">AIRMAN (E-2) · 0 LOCKS · 0 EXERCISES · STREAK 0</p>
+      <ol id="ex-roster" class="ex-roster"></ol>
+    </aside>
+  </section>
+
+  <div class="desk">
+    <section class="panel" aria-labelledby="sign-title">
+      <div class="panel-head">
+        <h2 id="sign-title" tabindex="-1">Your call sign</h2>
+        <span class="badge mono">LOCAL VAULT</span>
+      </div>
+      <p id="busy" hidden>Your call sign is in use in another tab. Close that tab to use it here. You can still listen and send from this one.</p>
+      <p id="insecure" hidden>Call signs only work on a secure address, so none can be made or opened here. Use an address that starts with https://, or open localhost on the computer that runs the station.</p>
+      <div id="no-sign" hidden>
+        <p>People need your call sign to send you a message. It's made in this browser. No name, email or wallet.</p>
+        <button id="make" class="primary" type="button">Get a call sign</button>
+        <p class="hint">By making one you agree to the <a href="/terms.html" target="_blank" rel="noopener">terms</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy page</a> says what the station keeps.</p>
+        <details id="have-key">
+          <summary>I already have one</summary>
+          <form id="restore">
+            <label for="seed">Recovery key (52 characters)</label>
+            <input id="seed" class="mono" autocomplete="off" spellcheck="false" maxlength="80" placeholder="XXXX-XXXX-...">
+            <button type="submit">Restore</button>
+          </form>
+        </details>
+      </div>
+      <form id="choose" hidden>
+        <p id="upgrade" hidden>Your key was saved here without protection. Set a passphrase to lock it.</p>
+        <p>Choose a passphrase. It locks your key, contacts and messages in this browser, and you'll type it each time you open the page.</p>
+        <label for="pass">Passphrase, 12 characters or more</label>
+        <input id="pass" type="password" autocomplete="new-password" required>
+        <label for="pass-again">Type it again</label>
+        <input id="pass-again" type="password" autocomplete="new-password" required>
+        <button id="choose-button" class="primary" type="submit">Set passphrase</button>
+      </form>
+      <div id="locked" hidden>
+        <form id="unlock">
+          <p>Your call sign is locked. New messages will open once you unlock it.</p>
+          <label for="unlock-pass">Passphrase</label>
+          <input id="unlock-pass" type="password" autocomplete="current-password" required>
+          <button id="unlock-button" class="primary" type="submit">Unlock</button>
+        </form>
+        <details>
+          <summary>I forgot it</summary>
+          <p>Nobody can reset it. With your recovery key you can set a new one, but you'll lose your contacts, and any saved messages that aired more than 24 hours ago.</p>
+          <div class="row">
+            <button id="forgot" type="button">Use recovery key</button>
+            <button id="burn-locked" class="danger" type="button">Delete</button>
+          </div>
+        </details>
+      </div>
+      <div id="has-sign" hidden>
+        <p id="sign" class="sign mono"></p>
+        <p class="hint">Give this to anyone you want to hear from. Keep a tab open or come back within a day, because broadcasts are erased after 24 hours.</p>
+        <div class="row">
+          <button id="copy" type="button">Copy</button>
+          <button id="invite" type="button">Copy invite link</button>
+          <button id="invite-short" type="button">Copy short link</button>
+          <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
+          <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
+          <button id="burn" class="danger" type="button">Delete</button>
+        </div>
+        <div id="backup-box" hidden>
+          <p id="backup-key" class="mono key"></p>
+          <p class="hint">Anyone with this key can read your messages. If you lose it, nobody can get it back.</p>
+        </div>
+        <form id="change" hidden>
+          <label for="old-pass">Current passphrase</label>
+          <input id="old-pass" type="password" autocomplete="current-password" required>
+          <label for="new-pass">New passphrase, 12 characters or more</label>
+          <input id="new-pass" type="password" autocomplete="new-password" required>
+          <label for="new-pass-again">Type the new one again</label>
+          <input id="new-pass-again" type="password" autocomplete="new-password" required>
+          <p class="hint">Your call sign, contacts and messages stay the same. If someone already copied your data from this device, the old passphrase still opens their copy. Get a new call sign if you think that happened.</p>
+          <button id="change-button" class="primary" type="submit">Change it</button>
+        </form>
+      </div>
+      <p id="sign-note" class="note" role="status"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="send-title">
+      <div class="panel-head">
+        <h2 id="send-title">Transmit</h2>
+        <span class="badge mono">MAX 1,000 BYTES</span>
+      </div>
+      <form id="save-contact"></form>
+      <div id="contacts-box" hidden>
+        <h3 id="contacts-title">Contacts</h3>
+        <ul id="contacts" aria-labelledby="contacts-title"></ul>
+      </div>
+      <details id="code-box" hidden>
+        <summary id="code-title"></summary>
+        <p id="code-help"></p>
+        <form id="save-code">
+          <label for="code">Code word, 12 characters or more</label>
+          <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button id="code-button" type="submit">Save code word</button>
+        </form>
+        <button id="drop-code" class="danger" type="button">Remove code word</button>
+      </details>
+      <form id="send">
+        <label class="tp-toggle" for="two-person-toggle">
+          <input id="two-person-toggle" type="checkbox">
+          <span><strong>Two-person rule</strong>: two people each get half the key, and neither can open the message alone. It can't prove who sent it, even if you share a code word.</span>
+        </label>
+        <label for="to" id="to-label">Their call sign</label>
+        <div class="with-button">
+          <input id="to" class="mono" autocomplete="off" spellcheck="false" maxlength="60" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required>
+          <button id="self" type="button" hidden>Use mine</button>
+        </div>
+        <div id="to2-row" hidden>
+          <label for="to2">Officer B call sign (second key half)</label>
+          <div class="with-button">
+            <input id="to2" class="mono" autocomplete="off" spellcheck="false" maxlength="60" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX">
+            <button id="self2" type="button" hidden>Use mine</button>
+          </div>
+        </div>
+        <div id="save-row" hidden>
+          <label for="name">Save it as a contact</label>
+          <div class="with-button">
+            <input id="name" form="save-contact" autocomplete="off" maxlength="40" placeholder="Name" required>
+            <button type="submit" form="save-contact">Save</button>
+          </div>
+        </div>
+        <label for="text">Message</label>
+        <textarea id="text" rows="4" placeholder="Locked in your browser with X-Wing before leaving..." required></textarea>
+        <div class="row spread">
+          <button id="send-button" class="primary" type="submit">Put it on air</button>
+          <span id="count" class="mono count">1000 left</span>
+        </div>
+      </form>
+      <p id="send-note" class="note" role="status"></p>
+    </section>
+  </div>
+
+  <section class="log" aria-labelledby="log-title">
+    <div class="section-head">
+      <h2 id="log-title">Transmission log</h2>
+      <span class="mono muted">LAST 10 BROADCASTS (UTC)</span>
+    </div>
+    <ol id="log"></ol>
+  </section>
+
+  <section class="terms" aria-labelledby="terms-title">
+    <div class="section-head">
+      <h2 id="terms-title">What stays secret, and what doesn't</h2>
+      <span class="mono muted">THREAT MODEL</span>
+    </div>
+    <dl>
+      <div><dt>The words stay secret</dt><dd>Your browser locks each message before it leaves, and your key never goes to the station.</dd></div>
+      <div><dt>So does the recipient</dt><dd>Everyone downloads every broadcast and tries to open it. Nobody watching can see who one was for, and neither can the station.</dd></div>
+      <div><dt>You have to trust this site</dt><dd>Your browser runs whatever code the site sends. If someone took over the site, or its owner turned on you, altered code could copy your passphrase, key, contacts and messages.</dd></div>
+      <div><dt>The sender is only partly hidden</dt><dd>Listeners can't tell which broadcast is a message, though a very busy station gives hints. The station can see that your internet address sent something.</dd></div>
+      <div><dt>Proof of who wrote it is optional</dt><dd>If you and a contact both save the same code word, their messages are marked as proven. Without one, a message could be from anyone, whatever it says.</dd></div>
+      <div><dt>The passphrase guards this browser</dt><dd>It protects your key, contacts and saved messages if someone copies them from your device. It can't help against altered code or a device that's already infected.</dd></div>
+      <div><dt>The voice is a fingerprint</dt><dd>It reads 25 digits that identify the broadcast. The locked message itself travels as data, since reading it aloud would take about an hour.</dd></div>
+      <div><dt>This is a prototype</dt><dd>Nobody outside the project has checked the security. Don't use it for anything that could hurt you if it leaked.</dd></div>
+    </dl>
+  </section>
+</main>
+<footer class="foot">
+  <nav aria-label="About this site">
+    <a href="/guide.html" target="_blank" rel="noopener">Guide</a>
+    <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
+    <a href="/terms.html" target="_blank" rel="noopener">Terms</a>
+    <a href="/contact.html" target="_blank" rel="noopener">Contact</a>
+  </nav>
+</footer>
+</body>
+</html>

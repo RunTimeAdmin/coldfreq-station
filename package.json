@@ -1,0 +1,26 @@
+{
+  "name": "coldfreq",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --format=esm --minify --target=es2022 --outfile=public/app.js && esbuild src/decrypt.worker.js --bundle --format=esm --minify --target=es2022 --outfile=public/worker.js",
+    "build:extension": "npm run build && node tools/build-extension.mjs",
+    "start": "npm run build && node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/hashes": "2.5.1",
+    "@noble/post-quantum": "0.8.1"
+  },
+  "devDependencies": {
+    "@fontsource-variable/public-sans": "6.0.0",
+    "@fontsource/b612-mono": "6.0.0",
+    "@fontsource/league-gothic": "6.0.0",
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,62 @@
+# Run ColdFreq as a Tor v3 Onion Service so the station never sees visitors' addresses.
+# Usage:
+#   docker compose -f deploy/tor/docker-compose.tor.yml up -d --build
+#   docker compose -f deploy/tor/docker-compose.tor.yml exec tor cat /var/lib/tor/coldfreq_onion/hostname
+# Then set ONION_HOST to that address and run the first command again.
+# Set up before the tor container stopped running as root? Give it its files once, or it can't read the address:
+#   docker compose -f deploy/tor/docker-compose.tor.yml run --rm --user root --cap-add CHOWN --cap-add DAC_OVERRIDE tor chown -R tor /var/lib/tor
+services:
+  coldfreq:
+    build:
+      context: ../..
+      dockerfile: deploy/Dockerfile
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    sysctls:
+      # Without this Linux holds megabytes per slow visitor, outside what server.js can count.
+      net.ipv4.tcp_wmem: "4096 16384 65536"
+    pids_limit: 128
+    environment:
+      LISTEN: "0.0.0.0"
+      PORT: "5195"
+      HOSTNAMES: "${ONION_HOST:-}"
+      POW_BITS: "${POW_BITS:-15}"
+      SHARED_VISITORS: "${SHARED_VISITORS:-20}" # everyone arrives from the tor container, so they share one set of limits
+    volumes:
+      - coldfreq_tor_data:/app/data
+      - ../../puzzles/puzzles.json:/app/puzzles/puzzles.json:ro
+      - ../../puzzles/exercises.json:/app/puzzles/exercises.json:ro
+    networks: [inside]
+
+  tor:
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    volumes:
+      - ./torrc:/etc/tor/torrc:ro
+      - tor_state:/var/lib/tor
+    networks: [inside, outside]
+    depends_on:
+      - coldfreq
+
+volumes:
+  coldfreq_tor_data:
+  tor_state:
+
+# Only the tor container reaches the internet. A break-in at the station could otherwise give away the server's address.
+networks:
+  inside:
+    internal: true
+  outside:

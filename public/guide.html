@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use ColdFreq</title>
+<meta name="description" content="Step by step: get a call sign, send your first message, add a friend, and what to do when something goes wrong.">
+<meta name="theme-color" content="#14181d">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><strong>COLDFREQ</strong></div>
+  <div class="bar-right"><a class="bar-btn mono" href="/index.html">STATION</a></div>
+</header>
+
+<main class="guide">
+  <h1>How to use ColdFreq</h1>
+  <p class="guide-lead">ColdFreq sends short secret messages by broadcasting them to everybody. Every browser on the site gets every message and tries to open it, and only the right person's browser can. This guide takes you from your first visit to your first message in about five minutes.</p>
+  <p class="guide-tip">Already have ColdFreq open in another tab? Close this one and go back to it. Your call sign only works in one tab at a time.</p>
+
+  <nav aria-labelledby="contents">
+    <h2 id="contents">Contents</h2>
+    <ol>
+      <li><a href="#words">Four words to know</a></li>
+      <li><a href="#listen">Listen first</a></li>
+      <li><a href="#sign">Get your call sign</a></li>
+      <li><a href="#recovery">Save your recovery key</a></li>
+      <li><a href="#test">Send yourself a test</a></li>
+      <li><a href="#friend">Message a friend</a></li>
+      <li><a href="#prove">Prove it's really you</a></li>
+      <li><a href="#two">Send to two people at once</a></li>
+      <li><a href="#return">Come back later, or on another device</a></li>
+      <li><a href="#games">The daily lock and weekly exercise</a></li>
+      <li><a href="#trouble">When something goes wrong</a></li>
+      <li><a href="#safe">What it can't protect</a></li>
+    </ol>
+  </nav>
+
+  <section aria-labelledby="words">
+    <h2 id="words">Four words to know</h2>
+    <dl>
+      <div><dt>Call sign</dt><dd>Your address, 20 letters and numbers like <span class="mono">XXXX-XXXX-XXXX-XXXX-XXXX</span>. Give it to people who want to write to you. It's safe to share.</dd></div>
+      <div><dt>Passphrase</dt><dd>You choose this. It unlocks your call sign in this browser, and you type it each time you open the page. Never share it.</dd></div>
+      <div><dt>Recovery key</dt><dd>52 letters and numbers the page gives you. It brings your call sign back if you forget the passphrase or change device. Anyone who has it can read your messages.</dd></div>
+      <div><dt>Slot</dt><dd>Every 30 seconds the station sends out five locked packets. That's one slot. Your message waits for a place in one.</dd></div>
+    </dl>
+    <p class="guide-tip">If your browser asks for a user name and password before the page even opens, the site is in private testing. Use the ones you were given. They have nothing to do with your passphrase.</p>
+  </section>
+
+  <section aria-labelledby="listen">
+    <h2 id="listen">Listen first</h2>
+    <ol>
+      <li>Press <b>Tune in</b>. The voice joins the broadcast that's on, partway through, and reads 25 digits in each one after that.</li>
+      <li>Set the volume with <b>Gain</b>.</li>
+      <li>Press <b>1-click demo</b> to see what a message looks like when it opens. The demo stays on your screen and isn't sent to anyone.</li>
+    </ol>
+    <p>You don't have to write the numbers down. They identify the broadcast, and the message itself arrives as data. Sound is optional too, and messages arrive with it off.</p>
+  </section>
+
+  <section aria-labelledby="sign">
+    <h2 id="sign">Get your call sign</h2>
+    <ol>
+      <li>Go to <b>Your call sign</b> and press <b>Get a call sign</b>.</li>
+      <li>Choose a passphrase of 12 characters or more. Four random words work well.</li>
+      <li>Type it again and press <b>Set passphrase</b>. This can take a few seconds, longer on an old phone.</li>
+      <li>Your call sign appears. Press <b>Copy</b> whenever you want to give it to someone.</li>
+    </ol>
+    <p>There's no account behind it, so nobody can reset your passphrase. That's why the next step matters.</p>
+  </section>
+
+  <section aria-labelledby="recovery">
+    <h2 id="recovery">Save your recovery key</h2>
+    <ol>
+      <li>Press <b>Show recovery key</b>.</li>
+      <li>Select it and copy it, or write it on paper. The key hides itself when you switch tabs, minimize the window or leave the browser on a phone, so copy it first. On a computer it stays up while the page is still in view.</li>
+      <li>Keep it in a password manager or somewhere safe.</li>
+      <li>Press <b>Hide recovery key</b>.</li>
+    </ol>
+    <p>If you lose both the passphrase and the recovery key, the call sign is gone for good. You'd have to make a new one and tell everybody.</p>
+  </section>
+
+  <section aria-labelledby="test">
+    <h2 id="test">Send yourself a test</h2>
+    <ol>
+      <li>Go to <b>Transmit</b> and press <b>Use mine</b>. Your own call sign fills in.</li>
+      <li>Type a message and press <b>Put it on air</b>.</li>
+      <li>The page says it's locked and waiting for a slot. Leave the page open.</li>
+      <li>It usually arrives within a minute or so, under <b>Decoded for you</b> near the top of the page. When the station is busy it takes longer.</li>
+    </ol>
+    <p>It will say <b>Not proven. Anyone could have sent this.</b> That's normal. <a href="#prove">Prove it's really you</a> explains it.</p>
+  </section>
+
+  <section aria-labelledby="friend">
+    <h2 id="friend">Message a friend</h2>
+    <p>Your friend needs a call sign first, and you need to know it.</p>
+    <h3>Swap call signs</h3>
+    <ol>
+      <li>Press <b>Copy invite link</b> and send it to your friend in any app. The link opens ColdFreq with your call sign already filled in. It's long because it holds your public key. If an app won't take it, press <b>Copy short link</b> instead, which only works while your call sign is on the station's list.</li>
+      <li>Your friend gets a call sign and sends you theirs. They can put it in their first message to you.</li>
+      <li>If it matters who you're talking to, read the call signs to each other on a call. Someone who tampers with the link could swap in their own.</li>
+    </ol>
+    <h3>Save and send</h3>
+    <ol>
+      <li>Paste their call sign into <b>Their call sign</b>.</li>
+      <li>Type a name under <b>Save it as a contact</b> and press <b>Save</b>. Next time, press the name.</li>
+      <li>Write your message and press <b>Put it on air</b>. You have 1,000 characters. Accents and emoji use up more than one.</li>
+    </ol>
+    <p>Your friend has 24 hours to open the page. After that the broadcast is erased and the message is gone. You won't be told whether they read it, because the station doesn't know either.</p>
+  </section>
+
+  <section aria-labelledby="prove">
+    <h2 id="prove">Prove it's really you</h2>
+    <p>Anyone with your call sign can write to you and claim to be your friend. A shared code word fixes that.</p>
+    <ol>
+      <li>Agree on a code word in person or on a call, 12 characters or more. Don't send it in a message here.</li>
+      <li>Both of you save each other as contacts.</li>
+      <li>Press your friend's name, open <b>Prove it's you to</b> them, type the code word and press <b>Save code word</b>. Your friend does the same with your name.</li>
+    </ol>
+    <p>From then on, messages between you say <b>Proven by code word</b>. If they still say not proven, one of you typed it differently. Older messages don't change.</p>
+  </section>
+
+  <section aria-labelledby="two">
+    <h2 id="two">Send to two people at once</h2>
+    <p>The two-person rule splits the key between two people, so neither can read the message alone.</p>
+    <ol>
+      <li>Tick <b>Two-person rule</b> and fill in both call signs.</li>
+      <li>Write up to 410 characters and press <b>Put it on air</b>.</li>
+      <li>Each person gets a sealed half. One of them presses <b>Copy Half</b> and gives that half to the other.</li>
+      <li>The other pastes it in and presses <b>Combine &amp; open</b>.</li>
+    </ol>
+    <p>A two-person message can't prove who sent it, even if you share a code word. Once it's open, reloading the page seals it again, so keep both halves if you'll need it later.</p>
+  </section>
+
+  <section aria-labelledby="return">
+    <h2 id="return">Come back later, or on another device</h2>
+    <h3>Same browser</h3>
+    <p>Open the page, type your passphrase and press <b>Unlock</b>. The page then checks what you missed. After a full day away that's about 31 MB, so use Wi-Fi if your data is limited.</p>
+    <h3>New device, or a forgotten passphrase</h3>
+    <ol>
+      <li>On a new device, open <b>I already have one</b> under <b>Your call sign</b>. If you forgot the passphrase, open <b>I forgot it</b> and press <b>Use recovery key</b>.</li>
+      <li>Type your recovery key, press <b>Restore</b> and choose a passphrase.</li>
+    </ol>
+    <p>You get your call sign and the last 24 hours of messages. Contacts, code words and older messages don't come with it, so add your contacts again.</p>
+    <p>On a shared computer, press <b>Delete</b> when you're done. Save your recovery key first if you want to keep the call sign.</p>
+  </section>
+
+  <section aria-labelledby="games">
+    <h2 id="games">The daily lock and weekly exercise</h2>
+    <p>These are games and have nothing to do with your messages. If you don't see them on the page, none is running.</p>
+    <h3>Daily lock</h3>
+    <ol>
+      <li>Everyone gets the same five-digit lock each day, from 00:00 UTC. No digit repeats.</li>
+      <li>Read the codes that failed. <b>In place</b> means a right digit on the right ring. <b>Misplaced</b> means the lock has that digit on another ring.</li>
+      <li>Cross out digits on the scratchpad as you rule them out.</li>
+      <li>Set the rings and press <b>Try it</b>. You can try as often as you like.</li>
+    </ol>
+    <h3>Weekly exercise</h3>
+    <p>Three questions, each opening the next. When you finish you can add a name to the public roster. Everybody can see it, so make one up and never use your call sign.</p>
+  </section>
+
+  <section aria-labelledby="trouble">
+    <h2 id="trouble">When something goes wrong</h2>
+    <dl>
+      <div><dt>My message hasn't arrived</dt><dd>Keep the page open and unlocked for two or three minutes. If the page said your message went out and it still isn't there, check that you sent it to the right call sign.</dd></div>
+      <div><dt>"That call sign isn't on the station's list"</dt><dd>There's a typo, your friend hasn't finished making theirs, or the list was full and dropped them. Ask them to open the page and unlock it, which puts them back, or to send you their full invite link, which works either way.</dd></div>
+      <div><dt>"Too much has come from your network"</dt><dd>Each network can send 10 messages in 10 minutes and 30 an hour. A two-person message counts as two, and so does each retry. People on the same Wi-Fi share that. Wait a few minutes and send again, your text is still there.</dd></div>
+      <div><dt>"The station is crowded"</dt><dd>Many messages are waiting. Try again later.</dd></div>
+      <div><dt>"Your call sign is in use in another tab"</dt><dd>Close the other ColdFreq tab.</dd></div>
+      <div><dt>"That passphrase didn't work"</dt><dd>Check caps lock and spaces. If you really have forgotten it, use your recovery key.</dd></div>
+      <div><dt>"Your clock and the station's are more than 5 minutes apart"</dt><dd>Set your device to get the time automatically, then reload.</dd></div>
+      <div><dt>"Lost the station"</dt><dd>The page keeps trying by itself. Check your internet connection if it doesn't come back.</dd></div>
+      <div><dt>I can't hear anything</dt><dd>Press <b>Tune in</b>, turn up <b>Gain</b> and wait for the next broadcast, up to 30 seconds. On an iPhone, check that silent mode is off.</dd></div>
+      <div><dt>My call sign has disappeared</dt><dd>Clearing site data or using a private window removes it. Restore it with your recovery key.</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="safe">
+    <h2 id="safe">What it can't protect</h2>
+    <ul>
+      <li>This is a prototype, and nobody outside the project has checked the security. Don't use it for anything that could hurt you if it leaked.</li>
+      <li>The station can't read your messages or see who they're for. It can see that your internet address sent something, and when.</li>
+      <li>You have to trust the site, because your browser runs the code it sends.</li>
+      <li>It can't help if someone else controls your device, or if the person you wrote to shares the message.</li>
+    </ul>
+    <p><a href="/index.html#terms-title">What stays secret, and what doesn't</a> has the full list.</p>
+  </section>
+</main>
+<footer class="foot">
+  <nav aria-label="About this site">
+    <a href="/guide.html">Guide</a>
+    <a href="/privacy.html">Privacy</a>
+    <a href="/terms.html">Terms</a>
+    <a href="/contact.html">Contact</a>
+  </nav>
+</footer>
+</body>
+</html>

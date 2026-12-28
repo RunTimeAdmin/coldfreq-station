@@ -1,0 +1,172 @@
+import http from 'node:http';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PER_SLOT, createServer, createStation, parseHosts } from '../server.js';
+import * as c from '../src/crypto.js';
+import { readFeed } from '../src/feed.js';
+
+const ann = c.keysFromSeed(c.newSeed());
+const read = (s, since = 0) => readFeed(s.feed(since));
+const texts = ({ packets }) => packets.map((p) => c.open(ann.secretKey, p)?.text).filter((t) => t !== undefined);
+
+test('every slot airs the same number of packets, and a queued message airs once', () => {
+  const s = createStation(':memory:', () => false);
+  s.air(1);
+  const p = c.seal(ann.publicKey, 'meet at noon');
+  assert.equal(s.send(p), 202);
+  s.air(2); s.air(2); s.air(3);
+  const got = read(s);
+  assert.deepEqual(got.map((r) => [r.slot, r.packets.length]), [[1, PER_SLOT], [2, PER_SLOT], [3, PER_SLOT]]);
+  assert.deepEqual(got.map(texts), [[], ['meet at noon'], []]);
+  assert.equal(s.feed(0).length, s.feedSize(0));
+  assert.equal(s.send(p), 409, 'an aired packet cannot be replayed');
+  s.close();
+});
+
+test('the queue has a limit, resending does not use a second place, and old packets go', () => {
+  const s = createStation(':memory:', () => false);
+  const p = c.seal(ann.publicKey, 'once');
+  s.send(p); s.send(p);
+  s.air(1); s.air(2);
+  assert.deepEqual(read(s).flatMap(texts), ['once']);
+  for (let i = 0; i < 500; i++) { const x = p.slice(); new DataView(x.buffer).setUint32(0, i); assert.equal(s.send(x), 202); }
+  assert.equal(s.send(c.decoy()), 503);
+  s.air(5000);
+  assert.equal(s.waiting(), 500 - PER_SLOT);
+  assert.deepEqual(read(s).map((r) => r.slot), [5000]);
+  s.close();
+});
+
+test('a lone message is as likely in any place, so the voice gives nothing away', () => {
+  const s = createStation(':memory:');
+  const real = Array(PER_SLOT).fill(0);
+  const packet = c.seal(ann.publicKey, 'x');
+  let slot = 0;
+  for (let i = 0; i < 300; i++) {
+    new DataView(packet.buffer).setUint32(0, i);
+    s.send(packet);
+    while (s.waiting()) s.air(++slot);
+    const at = read(s, slot - 1)[0].packets.findIndex((p) => p[0] === packet[0] && p[3] === packet[3] && p[500] === packet[500] && p[1600] === packet[1600]);
+    real[at]++;
+  }
+  // 60 expected each. Filling the places in order would give the first about 150.
+  assert.ok(real.every((n) => n > 30 && n < 95), real.join(' '));
+  s.close();
+});
+
+test('a database from before the size changed keeps its keys and drops its packets', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ns-')), 'station.db');
+  const old = new DatabaseSync(path);
+  const oldTables = `CREATE TABLE IF NOT EXISTS aired (slot INTEGER PRIMARY KEY, id BLOB UNIQUE NOT NULL, packet BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS queue (id BLOB PRIMARY KEY, packet BLOB NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS keys (sign TEXT PRIMARY KEY, key BLOB NOT NULL) WITHOUT ROWID;`;
+  old.exec(oldTables);
+  old.prepare('INSERT INTO aired VALUES (1, ?, ?)').run(new Uint8Array(32), new Uint8Array(1418));
+  old.prepare('INSERT INTO queue VALUES (?, ?)').run(new Uint8Array(32), new Uint8Array(1418));
+  old.prepare('INSERT INTO keys VALUES (?, ?)').run(c.callSign(ann.publicKey), ann.publicKey);
+  old.close();
+  let s = createStation(path);
+  assert.deepEqual([s.waiting(), s.feed(0).length, s.keys().length], [0, 0, c.PUBLIC_KEY_SIZE]);
+  s.air(1); s.send(c.decoy()); s.close();
+  s = createStation(path);
+  assert.deepEqual([s.waiting(), read(s).length], [1, 1], 'only once');
+  s.close();
+  // What the old version does at startup, for when you have to go back to it.
+  const back = new DatabaseSync(path);
+  back.exec(oldTables);
+  back.prepare('INSERT INTO aired VALUES (?, ?, ?)').run(9, new Uint8Array(32), new Uint8Array(1418));
+  assert.equal(back.prepare('SELECT COUNT(*) n FROM queue').get().n, 0);
+  back.close();
+});
+
+test('a new key shows up in the list straight away', () => {
+  const s = createStation(':memory:');
+  assert.equal(s.keys().length, 0);
+  s.register(ann.publicKey);
+  assert.deepEqual(new Uint8Array(s.keys()), ann.publicKey);
+  s.register(c.keysFromSeed(c.newSeed()).publicKey);
+  assert.equal(s.keys().length, 2 * c.PUBLIC_KEY_SIZE);
+  s.close();
+});
+
+test('decoys keep airing while messages wait', () => {
+  const s = createStation(':memory:');
+  for (let i = 0; i < 200; i++) s.send(c.seal(ann.publicKey, 'x'));
+  for (let i = 1; i <= 30; i++) s.air(i);
+  const real = read(s).flatMap(texts).length;
+  assert.ok(real > 45 && real < 105, `${real} of ${30 * PER_SLOT} were messages`);
+  s.close();
+});
+
+test('the web side refuses bad sizes, other sites, unknown files and floods', async (t) => {
+  const s = createStation(':memory:', () => false);
+  const server = createServer(s, { hosts: parseHosts('Station.Example') }).listen(0, '127.0.0.1');
+  t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, origin = base) => fetch(base + path, { method: 'POST', body, headers: origin ? { origin } : {} }).then((r) => r.status);
+  assert.equal(await post('/api/send', c.decoy(), 'https://evil.example'), 403);
+  assert.equal(await post('/api/send', c.decoy(), null), 403);
+  assert.equal(await post('/api/send', c.decoy(), `chrome-extension://${'a'.repeat(32)}`), 403, 'only our own extension');
+  assert.equal(await post('/api/send', new Uint8Array(10), 'chrome-extension://cdjbkajnfkfgapfjamjjkfeedcbcodeb'), 400, 'ours gets past the origin check');
+  assert.equal(await post('/api/send', new Uint8Array(10)), 400);
+  assert.equal(await post('/api/keys', new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
+  assert.equal(await post('/api/keys', ann.publicKey), 204);
+  assert.equal((await fetch(base)).headers.get('cross-origin-opener-policy'), 'same-origin', 'a site that opened ours must not be able to change its address');
+  const keys = new Uint8Array(await (await fetch(`${base}/api/keys`)).arrayBuffer());
+  assert.equal(c.callSign(keys), c.callSign(ann.publicKey));
+  assert.match(await (await fetch(`${base}/guide.html`)).text(), /How to use ColdFreq/);
+  for (const page of ['privacy', 'terms', 'contact']) {
+    assert.equal((await fetch(`${base}/${page}.html`)).status, 200);
+    for (const from of ['index', 'guide', 'privacy', 'terms', 'contact', '404']) assert.ok(readFileSync(new URL(`../public/${from}.html`, import.meta.url), 'utf8').includes(`href="/${page}.html"`), `${from} links to ${page}`);
+  }
+  assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Disallow: \/api\//);
+  assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
+  const lost = await fetch(`${base}/nothing-here`);
+  assert.deepEqual([lost.status, lost.headers.get('content-type')], [404, 'text/html; charset=utf-8']);
+  assert.match(await lost.text(), /Back to the station/);
+  for (const path of ['/server.js', '/../server.js', '/%2e%2e/data/station.db', '/data/station.db']) assert.equal((await fetch(base + path)).status, 404);
+  assert.equal((await fetch(`${base}/api/broadcasts?since=x`)).status, 400);
+  assert.equal((await fetch(`${base}/api/exercise/clear`, { method: 'POST', body: 'null', headers: { origin: base } })).status, 400);
+  const raw = (path) => new Promise((r) => http.get({ port: server.address().port, host: '127.0.0.1', path }, (res) => { res.resume(); r(res.statusCode); }));
+  assert.equal(await raw('//'), 400);
+  for (let i = 0; i < 10; i++) assert.equal(await post('/api/keys', ann.publicKey), 204, 'coming back never hits the limit');
+  const fresh = [];
+  for (let i = 0; i < 6; i++) fresh.push(await post('/api/keys', c.keysFromSeed(c.newSeed()).publicKey));
+  assert.equal(fresh.at(-1), 429);
+  const as = (host) => new Promise((r) => http.get(`${base}/api/broadcasts`, { headers: { host } }, (res) => { res.resume(); r(res.statusCode); }));
+  assert.equal(await as('evil.example'), 421);
+  assert.equal(await as('station.example'), 200, 'a public name it was given');
+  const all = [];
+  for (let i = 0; i < 12; i++) all.push(await post('/api/send', c.decoy()));
+  assert.ok(all.includes(202) && all.at(-1) === 429);
+});
+
+test('a full key list takes a new key in place of an old one, and a restore never pushes one out', () => {
+  const s = createStation(':memory:', undefined, 5);
+  const keys = Array.from({ length: 30 }, () => c.keysFromSeed(c.newSeed()).publicKey);
+  for (const key of keys) {
+    assert.equal(s.register(key), 204);
+    assert.ok(s.listed(key));
+    assert.ok(s.keys().length <= 5 * c.PUBLIC_KEY_SIZE);
+  }
+  const listed = () => keys.filter((key) => s.listed(key));
+  const before = listed();
+  assert.equal(before.length, 5);
+  const bySign = [...keys].sort((a, b) => (c.callSign(a) < c.callSign(b) ? -1 : 1));
+  assert.notDeepEqual(new Set(before), new Set(bySign.slice(-5)), 'the place given up is random, not always the first');
+  for (const key of before) assert.equal(s.register(key), 204);
+  assert.deepEqual(listed(), before, 'coming back while listed pushes nobody out');
+  const dropped = keys.find((key) => !s.listed(key));
+  assert.equal(s.register(dropped, false), 503);
+  assert.equal(s.register(new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
+  assert.deepEqual(listed(), before, 'a bad key pushes nobody out');
+  assert.equal(s.register(dropped), 204);
+  assert.ok(s.listed(dropped));
+  s.close();
+});
