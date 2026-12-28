@@ -6,6 +6,8 @@ The packet format, the broadcast schedule, what gets stored and what can still l
 
 Your browser makes a key pair. The call sign is 100 bits of the public key's SHA-256 hash, so the station can't hand out a different key under your name.
 
+That makes the call sign weaker than the encryption. Finding another key with the same call sign takes about 2^100 tries on ordinary computers. A large quantum computer running Grover's algorithm would need about 2^50 steps, one after another, each making a whole key pair. No such machine exists. If one did, it could pose as a call sign to new senders. It couldn't read messages sent to the real key.
+
 To send, the browser downloads the whole list of public keys and finds the right one itself. If the name isn't on the list, the browser sends filler anyway, so leaving a name off doesn't show the station who you wanted.
 
 An invite link carries a call sign and its public key after the `#`, which browsers don't send to the server. The page checks that the key belongs to the call sign. With the key in hand, a sender doesn't need the station to list it. A short link with only the call sign is there for apps that won't take 1,700 characters. Whatever app the link is shared through can read it, and it can stay in the browser's history.
