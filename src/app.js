@@ -2,6 +2,7 @@ import * as c from './crypto.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { readFeed } from './feed.js';
 import { moveFocus } from './focus.js';
+import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
 import { startExercise } from './exercise-view.js';
 import { TWO_PERSON_OVERHEAD, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
@@ -590,22 +591,6 @@ function drawInbox() {
 // ---- call sign
 
 const note = (id, text) => { $(id).textContent = text; };
-const seedText = (seed) => c.toBase32(Uint8Array.of(...seed, 0), 52).match(/.{4}/g).join('-');
-function parseSeed(text) {
-  const s = text.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
-  if (s.length !== 52) return null;
-  const out = [];
-  let acc = 0, bits = 0;
-  for (const ch of s) {
-    const v = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(ch);
-    if (v < 0) return null;
-    acc = (acc << 5) | v;
-    bits += 5;
-    if (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); acc &= (1 << bits) - 1; }
-  }
-  return new Uint8Array(out.slice(0, c.SEED_SIZE));
-}
-
 const show = (id) => { for (const p of ['busy', 'insecure', 'no-sign', 'choose', 'locked', 'has-sign']) $(p).hidden = p !== id; };
 
 function useSeed(seed) {
@@ -696,7 +681,7 @@ $('unlock').onsubmit = async (e) => {
     $('unlock').reset();
     lock = found.lock;
     ({ inbox: opened, erased, contacts = [] } = found.data); // vaults from before contacts have none
-    useSeed(parseSeed(found.data.seed));
+    useSeed(readRecoveryKey(found.data.seed).seed);
     moveFocus($('sign-title'), $('unlock'));
     keepKeys(invited);
     rescan = Math.max(slotNow() - KEEP, Math.min(store.get('checked') ?? 0, slotNow() - LOG_ROWS));
@@ -713,13 +698,14 @@ $('forgot').onclick = () => { show('no-sign'); $('make').hidden = true; $('have-
 
 $('restore').onsubmit = (e) => {
   e.preventDefault();
-  const seed = parseSeed($('seed').value);
-  if (!seed) return note('sign-note', "That recovery key isn't complete. It has 52 letters and numbers.");
+  const typed = readRecoveryKey($('seed').value);
+  if (!typed) return note('sign-note', "That recovery key has a typo, or part of it is missing. Check it and try again.");
+  const { seed, checked } = typed;
   $('seed').value = '';
   // Look through everything the station still has.
   choosePassphrase({ seed, inbox: [], erased: [], from: slotNow() - KEEP, done: 'Welcome back.' });
-  // Any 52 characters make a valid key, so a typo quietly gives a different call sign.
-  note('sign-note', `This key is for ${c.callSign(c.keysFromSeed(seed).publicKey)}. If that isn't your call sign, reload and check the key for typos.`);
+  // An older key has nothing to check it by, so a typo quietly gives a different call sign.
+  note('sign-note', `This key is for ${c.callSign(c.keysFromSeed(seed).publicKey)}.${checked ? '' : " If that isn't your call sign, reload and check the key for typos."}`);
 };
 
 async function copy(text, done) {
@@ -733,7 +719,7 @@ $('invite-short').onclick = () => copy(c.inviteLink(STATION || location.origin, 
 $('backup').onclick = () => {
   const reveal = $('backup-box').hidden;
   $('backup-box').hidden = !reveal;
-  $('backup-key').textContent = reveal ? seedText(me.seed) : '';
+  $('backup-key').textContent = reveal ? recoveryKey(me.seed) : '';
   $('backup').textContent = reveal ? 'Hide recovery key' : 'Show recovery key';
   $('backup').setAttribute('aria-expanded', String(reveal));
 };
@@ -1277,7 +1263,7 @@ $('tune').onclick = async () => {
 };
 
 function begin() {
-  const plain = parseSeed(store.get('seed') ?? '');
+  const plain = readRecoveryKey(store.get('seed') ?? '')?.seed;
   if (store.get('vault')) {
     show('locked');
     if (history.state?.locked) {
