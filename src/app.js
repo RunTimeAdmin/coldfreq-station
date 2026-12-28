@@ -31,6 +31,7 @@ let last = 0;          // newest slot downloaded
 let me = null;         // { seed, publicKey, secretKey, sign }
 let lock = null;       // from vault.js, in memory only
 let pending = null;    // { seed, inbox, erased, contacts } waiting for a passphrase
+let justLocked = false; // the page reloaded because of the Lock now button
 let found = false;     // the scan opened a message that isn't in the vault yet
 let rescan = null;     // slot to look back to after unlocking or restoring
 let opened = []; // [{ slot, id, text, from }], where from is a proven call sign
@@ -274,6 +275,8 @@ async function update() {
   if (found && me) found = !saveVault();
   saveProgress();
   loading = false;
+  if (justLocked) $('locked').scrollIntoView({ block: 'center' }); // after the daily lock and exercise, which push it down
+  justLocked = false;
 }
 
 // ---- the live broadcast
@@ -771,16 +774,30 @@ $('change').onsubmit = async (e) => {
   note('sign-note', 'Passphrase changed. Use the new one next time you open this page.');
 };
 
-let burned = false;
-const burn = () => {
-  if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but not the contacts.")) return;
+function dropKeys() {
   me?.secretKey?.fill(0);
   me?.seed?.fill(0);
   lock?.key?.fill(0);
   me = lock = null; // a scan still running must not save anything again
-  burned = true;    // nor an unlock
   setWorkerKey(null);
   stopWorkers();
+}
+
+// Reloading is what clears the messages, contacts and drafts from the page. A scan that gets cut short starts over after the next unlock.
+$('lock-now').onclick = () => {
+  if (found && !loading && !confirm("This browser is out of space, so your newest messages aren't saved. Lock anyway? They come back when you unlock only if they aired in the last 24 hours and there's space by then.")) return;
+  dropKeys();
+  for (const form of document.querySelectorAll('form')) form.reset(); // some browsers fill these in again after a reload
+  history.scrollRestoration = 'manual';
+  history.replaceState({ locked: true }, ''); // so the page comes back at the unlock box, see begin()
+  location.reload();
+};
+
+let burned = false;
+const burn = () => {
+  if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but not the contacts.")) return;
+  dropKeys();
+  burned = true; // an unlock still running must not save anything again either
   for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts']) store.drop(k);
   location.reload();
 };
@@ -1261,7 +1278,15 @@ $('tune').onclick = async () => {
 
 function begin() {
   const plain = parseSeed(store.get('seed') ?? '');
-  if (store.get('vault')) return show('locked');
+  if (store.get('vault')) {
+    show('locked');
+    if (history.state?.locked) {
+      history.replaceState(null, '');
+      justLocked = true;
+      $('sign-title').focus();
+    }
+    return;
+  }
   if (!plain) return show('no-sign');
   choosePassphrase({ seed: plain, inbox: store.get('inbox') ?? [], erased: store.get('erased') ?? [], from: slotNow() - KEEP, done: 'Your call sign is locked now.' });
   $('upgrade').hidden = false;
