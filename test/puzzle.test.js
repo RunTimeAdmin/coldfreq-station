@@ -4,9 +4,22 @@ import { readFileSync } from 'node:fs';
 import { fits, openNote, readPuzzle, report, sealNote, solutions } from '../src/puzzle.js';
 import { gamesFile, readGames } from '../src/games.js';
 import { puzzleFor } from '../server.js';
+import { effort } from '../tools/effort.mjs';
 
 const file = readGames('puzzles.json');
 const notes = readFileSync(gamesFile('notes.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
+
+test('effort counts the tries a lock takes on top of crossing digits off', () => {
+  // Nothing right, then the other five digits in an order the clues spell out.
+  assert.equal(effort([['01234', 0, 0], ['56789', 5, 0]]), 0);
+  assert.equal(effort([['01234', 0, 0], ['56789', 3, 2], ['65789', 5, 0]]), 0);
+  assert.ok(effort([['01234', 0, 0], ['56789', 0, 5]]) > 5);
+  const easy = [['61203', 0, 0], ['28049', 0, 3], ['57816', 0, 3], ['93567', 1, 2], ['27981', 0, 3], ['13705', 1, 1]];
+  const hard = [['09723', 1, 1], ['89346', 2, 1], ['24503', 1, 1], ['30429', 1, 1]];
+  assert.deepEqual([solutions(easy).length, solutions(hard).length], [1, 1]);
+  assert.equal(effort(easy), 0);
+  assert.ok(effort(hard) >= 30);
+});
 
 test('a report counts digits in place and digits misplaced', () => {
   assert.deepEqual(report('12345', '12345'), [5, 0]);
