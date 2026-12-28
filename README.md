@@ -69,9 +69,9 @@ The last row is the weak spot of nearly every encrypted web app. The [browser ex
 
 - **Code words.** Save the same one as a contact, and their messages are marked as proven. Without it, a message could be from anyone.
 - **The two-person rule.** Split a message between two people, so neither can open it alone.
-- **LAB** takes a live packet apart byte by byte, and **1-click demo** locks and opens one in about five seconds. Both are handy in a class.
+- **LAB** takes a live packet apart byte by byte, and **1-click demo** locks and opens one in about five seconds. Both are handy for teaching.
 - **The weekly exercise.** Three ciphers in a row, with a public roster for anyone who finishes.
-- **The daily lock.** Five steel rings and one code. Everybody gets the same one, drawn by a single WebGL shader with no 3D library.
+- **The daily lock.** Five steel rings and one code, the same for everybody.
 
 ![The daily lock: five steel number rings beside a list of codes that failed and how close each one was](docs/lock.png)
 
@@ -87,30 +87,13 @@ That's enough for your own PC. A public station needs HTTPS and two settings, al
 
 ## The code
 
-The server is plain Node and SQLite, with no framework. The page is plain JavaScript bundled with esbuild. Three packages run in production, all from noble and pinned to exact versions. Nothing loads from another site.
+The station is Node and SQLite, and the page is plain JavaScript. The encryption comes from three noble packages, pinned to exact versions. Nothing loads from another site.
 
-| Where | What |
-|---|---|
-| `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
-| `src/crypto.js` | Packet format, call signs, locking and opening |
-| `src/codeword.js`, `src/twoperson.js` | Code-word proofs and split messages |
-| `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
-| `src/app.js`, `src/decrypt.worker.js` | The page, and the workers that try packets |
-| `src/audio.js`, `src/lock3d.js` | The radio voice and the 3D lock |
-| `src/puzzle*.js`, `src/exercise*.js`, `src/daily.js` | The daily lock and weekly exercise |
-| `public/`, `extension/`, `tools/`, `deploy/` | Pages, extension files, build tools, Docker and Tor files |
+`npm test` runs the tests. [How it works](docs/how-it-works.md#where-things-are) lists what each file does.
 
-`npm test` runs everything in about a minute. Shortcuts taken on purpose are marked in the code, each with the point where it needs replacing: `git grep -nE '(#|//|/[*]) ?shortcut:'`.
+## Found a hole?
 
-## Still to do
-
-- An outside security review.
-- Protection from floods by several hundred networks at once.
-- A key list that can hold more than 5,000 call signs.
-- The extension in a browser store.
-- A backup file that keeps contacts and code words. The recovery key brings back only the call sign and the last day of messages.
-
-Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
+[SECURITY.md](SECURITY.md) says how to report it.
 
 ## Credits and licence
 

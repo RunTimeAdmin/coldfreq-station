@@ -82,3 +82,16 @@ The station answers these requests:
 | `GET /api/puzzle` | Today's lock |
 | `GET /api/exercise` | This week's exercise and its list of names |
 | `POST /api/exercise/clear` | Adds a name, with a proof made from the last answer |
+
+## Where things are
+
+| Where | What |
+|---|---|
+| `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
+| `src/crypto.js` | Packet format, call signs, locking and opening |
+| `src/codeword.js`, `src/twoperson.js` | Code-word proofs and split messages |
+| `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
+| `src/app.js`, `src/decrypt.worker.js` | The page, and the workers that try packets |
+| `src/audio.js`, `src/lock3d.js` | The radio voice and the 3D lock |
+| `src/puzzle*.js`, `src/exercise*.js`, `src/daily.js` | The daily lock and weekly exercise |
+| `public/`, `extension/`, `tools/`, `deploy/` | Pages, extension files, build tools, Docker and Tor files |
