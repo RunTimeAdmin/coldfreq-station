@@ -61,11 +61,11 @@ A code word only convinces the two people who share it, since either of them cou
 
 ## Limits
 
-The station airs about five messages a minute, so the queue is the easy thing to attack. Each network can send 10 messages in a burst and about 30 an hour. Once 100 messages are waiting, that drops to two an hour, which keeps places for people who haven't sent lately. About ten networks working together can keep it at that slower rate. In simulated 12-hour floods, 140 networks couldn't keep newcomers out. With 170, only 3 of 79 newcomers got a message in, and with 250 nobody did.
+The station airs about five messages a minute, so sending is limited. Each network can send 10 messages in a burst and about 30 an hour. Once 100 messages are waiting, that drops to two an hour, which keeps places for people who haven't sent lately. A large enough flood from many networks at once can still fill the queue and keep new messages out.
 
 New call signs, requests and downloads are limited as well (5 new call signs at once and 20 a day, 150 MB per 10 minutes, enough for about four people catching up on a full day). An IPv6 /64 counts as one network, and a /48 gets four times one network's share. People behind one shared address share its limits. The counts are kept in memory by address, for up to a day, and a restart clears them.
 
-Replies still being sent are capped too: 20 MB at once for a network and 150 MB for the whole station. Each has 20 seconds to get through. Otherwise a few people asking for the full day and never reading it could fill the station's memory. The cap needs the `tcp_wmem` setting that the compose files make, because Linux otherwise holds megabytes for each slow visitor by itself. It does nothing on Windows. About 28 networks holding downloads open together can still use up the station's share and keep everyone else from getting broadcasts.
+Replies still being sent are capped too: 20 MB at once for a network and 150 MB for the whole station. Each has 20 seconds to get through. Otherwise a few people asking for the full day and never reading it could fill the station's memory. The cap needs the `tcp_wmem` setting that the compose files make, because Linux otherwise holds megabytes for each slow visitor by itself. It does nothing on Windows. Enough networks holding downloads open together can still use up the station's share and keep everyone else from getting broadcasts.
 
 Sending also costs a short proof of work, well under a second on a PC. It slows a flood down a little. The limits per network do most of the work.
 

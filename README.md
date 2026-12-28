@@ -63,7 +63,7 @@ The locks are X-Wing (ML-KEM-768 with X25519) and ChaCha20-Poly1305, from Paul M
 
 The last row is the weak spot of nearly every encrypted web app. The [browser extension](docs/extension.md) fixes most of it by carrying its own copy of the code, so the station only supplies data.
 
-[How it works](docs/how-it-works.md) has the packet layout, the numbers behind the flood limits and the full list of what can leak.
+[How it works](docs/how-it-works.md) has the packet layout, the sending limits and the full list of what can leak.
 
 ## More on the dial
 
