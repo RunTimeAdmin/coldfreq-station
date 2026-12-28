@@ -280,6 +280,14 @@
             <input id="seed" class="mono" autocomplete="off" spellcheck="false" maxlength="80" placeholder="XXXX-XXXX-...">
             <button type="submit">Restore</button>
           </form>
+          <form id="restore-file">
+            <p>A backup file also brings back your contacts and saved messages.</p>
+            <label for="backup-file">Backup file</label>
+            <input id="backup-file" type="file" accept=".json,application/json" required>
+            <label for="backup-pass">The passphrase you had when you saved it</label>
+            <input id="backup-pass" type="password" autocomplete="current-password" required>
+            <button id="restore-file-button" type="submit">Restore from file</button>
+          </form>
         </details>
       </div>
       <form id="choose" hidden>
@@ -300,9 +308,9 @@
         </form>
         <details>
           <summary>I forgot it</summary>
-          <p>Nobody can reset it. With your recovery key you can set a new one, but you'll lose your contacts, and any saved messages that aired more than 24 hours ago.</p>
+          <p>Nobody can reset it. With your recovery key you can set a new one, but you'll lose your contacts, and any saved messages that aired more than 24 hours ago. A backup file brings those back if you know the passphrase it was saved with.</p>
           <div class="row">
-            <button id="forgot" type="button">Use recovery key</button>
+            <button id="forgot" type="button">Use recovery key or backup</button>
             <button id="burn-locked" class="danger" type="button">Delete</button>
           </div>
         </details>
@@ -317,6 +325,7 @@
           <button id="lock-now" type="button">Lock now</button>
           <button id="alerts" type="button" hidden>Alert me to messages</button>
           <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
+          <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
           <button id="burn" class="danger" type="button">Delete</button>
         </div>
