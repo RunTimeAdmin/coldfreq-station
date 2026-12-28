@@ -116,4 +116,4 @@ Found a hole? [SECURITY.md](SECURITY.md) says how to report it.
 
 The voice was recorded with [Kokoro-82M](https://github.com/hexgrad/kokoro) (Apache-2.0). The fonts are League Gothic, Public Sans and B612 Mono, under the SIL Open Font License.
 
-ColdFreq has no licence yet, so all rights are reserved.
+Copyright (C) 2026 RunTimeAdmin. ColdFreq is free software under the [GNU AGPL, version 3](LICENSE). You can use, change and share it. If you run a changed version for other people, you have to offer them its source code. The fonts keep their own licences, in `public/fonts`.

@@ -84,6 +84,10 @@ docker compose -f docker-compose.selfhost.yml start
 
 A stopped station can't erase old messages. If yours will be off for more than a day, save the keys and run `docker compose -f docker-compose.selfhost.yml down -v`, which deletes the database.
 
+### If you change the code
+
+ColdFreq is under the [AGPL](LICENSE). If you change it and let other people use your station, the page has to offer them your version's source code. A link in the footer to your repository does that.
+
 ## 5. Classroom & Dead-Drop Lab Notes
 
 - Click **LAB** in the header for the live `2,138 B` X-Wing packet breakdown and **Raw wire (2,138 B)** on the receiver to inspect real ciphertext streaming every 30 seconds.
