@@ -146,6 +146,59 @@ test('an alert comes only when asked for and out of sight, and says nothing abou
   } finally { delete globalThis.Notification; }
 });
 
+test('locking wipes the key, keeps what was saved and needs the passphrase again', async () => {
+  const { me, storage } = await account([{ slot: 5, id: 'a', text: 'kept' }]);
+  const slot = Math.floor(Date.now() / SLOT) - 5;
+  const quiet = { status: 204 };
+  const air = [];
+  const answer = ({ path, since }) => (path === '/api/broadcasts' ? { body: air.length && since < slot ? packSlot(slot, air) : new Uint8Array(0) } : quiet);
+  let page = await openPage(storage, answer);
+  let reloads = 0;
+  location.reload = () => { reloads++; };
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await until(() => page.$('inbox').children.length === 1);
+  const vault = storage.get('ns-vault');
+  page.$('lock-now').onclick();
+  assert.equal(reloads, 1);
+  assert.equal(storage.get('ns-vault'), vault);
+  // The old page can run for a moment longer. It must not open or save anything.
+  air.push(c.seal(me.publicKey, 'after'));
+  await pause(2500);
+  assert.equal(page.$('inbox').children.length, 1);
+  assert.equal(storage.get('ns-vault'), vault);
+
+  page = await openPage(storage, answer);
+  assert.equal(page.$('locked').hidden, false);
+  assert.equal(page.$('has-sign').hidden, true);
+  assert.equal(page.$('inbox').children.length, 0);
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await until(() => page.$('inbox').children.length === 2);
+  page.close();
+});
+
+test('locking warns first when the newest messages could not be saved', async () => {
+  const { me, storage } = await account([]);
+  const slot = Math.floor(Date.now() / SLOT) - 5;
+  const packet = c.seal(me.publicKey, 'unsaved');
+  const page = await openPage(storage, ({ path, since }) => (path === '/api/broadcasts' ? { body: since < slot ? packSlot(slot, [packet]) : new Uint8Array(0) } : { status: 204 }));
+  let reloads = 0, asked = 0, answer = false;
+  location.reload = () => { reloads++; };
+  globalThis.confirm = () => { asked++; return answer; };
+  storage.full = (k) => k === 'ns-vault';
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await until(() => /out of space/.test(page.$('sign-note').textContent) || page.$('inbox').children.length === 1);
+  await pause(300);
+  page.$('lock-now').onclick();
+  assert.deepEqual([asked, reloads], [1, 0]);
+  answer = true;
+  page.$('lock-now').onclick();
+  assert.deepEqual([asked, reloads], [2, 1]);
+  page.close();
+});
+
 test('erase all leaves a message that has not been shown yet', async () => {
   const { me, storage } = await account(['a', 'b'].map((id) => ({ slot: 5, id, text: `old ${id}` })));
   const start = Date.now();
