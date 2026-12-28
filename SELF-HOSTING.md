@@ -64,7 +64,7 @@ One airs a week, counted from the start date you gave the locks.
 
 ### Your own privacy, terms and contact pages
 
-`public/privacy.html`, `terms.html` and `contact.html` describe coldfreq.com and are drafts with blanks in them. Rewrite them for your station before letting anyone in: your name, contact address, server location, host and backups. The `og:` lines in `public/index.html` need your address too.
+`public/privacy.html`, `terms.html` and `contact.html` describe coldfreq.com. Rewrite them for your station before letting anyone in: your name, contact address, server location, host and backups. The `og:` lines in `public/index.html` need your address too.
 
 ### Back up the call sign list
 
