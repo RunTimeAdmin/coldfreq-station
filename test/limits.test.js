@@ -96,7 +96,7 @@ test('a few networks cannot fill the queue, and newcomers still get in', async (
 
 test('downloads and requests are limited too', async (t) => {
   const s = createStation(':memory:');
-  const server = createServer({ ...s, keys: () => Buffer.alloc(6_080_000) }, { proxies: parseProxies('127.0.0.1') }).listen(0, '127.0.0.1');
+  const server = createServer({ ...s, keyBlock: () => Buffer.alloc(6_080_000) }, { proxies: parseProxies('127.0.0.1') }).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
   await new Promise((r) => server.once('listening', r));
   const agent = new http.Agent({ keepAlive: true, maxSockets: 8 });
@@ -104,10 +104,10 @@ test('downloads and requests are limited too', async (t) => {
   const get = (path, who, more) => new Promise((ok, no) => http.get({ port: server.address().port, host: '127.0.0.1', path, agent, headers: { 'x-forwarded-for': who, ...more } },
     (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', no));
   const lists = [];
-  for (let i = 0; i < 28; i++) lists.push(await get('/api/keys', '203.0.113.1'));
+  for (let i = 0; i < 28; i++) lists.push(await get('/api/keys?block=0', '203.0.113.1'));
   assert.equal(lists.filter((x) => x === 200).length, 24);
-  assert.equal(await get('/api/keys', '203.0.113.2'), 200);
-  assert.equal(await get('/api/keys', '203.0.113.4', { 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'image' }), 403);
+  assert.equal(await get('/api/keys?block=0', '203.0.113.2'), 200);
+  assert.equal(await get('/api/keys?block=0', '203.0.113.4', { 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'image' }), 403);
   assert.equal(await get('/', '203.0.113.4', { 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'document' }), 200, 'a link from another site works');
   const many = await Promise.all(Array.from({ length: 3100 }, () => get('/nothing', '203.0.113.3')));
   assert.ok(many.filter((x) => x === 404).length < 3050 && many.includes(429));
@@ -143,13 +143,13 @@ test('a hundred networks holding all they can leave room for others to get broad
 test('visitors who ask for downloads and never read them are refused, then dropped', { skip: process.platform === 'win32' }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const s = createStation(':memory:');
-  const server = createServer({ ...s, keys: () => Buffer.alloc(6_080_000) }, { proxies: parseProxies('127.0.0.1') }).listen(0, '127.0.0.1');
+  const server = createServer({ ...s, keyBlock: () => Buffer.alloc(6_080_000) }, { proxies: parseProxies('127.0.0.1') }).listen(0, '127.0.0.1');
   t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
   await new Promise((r) => server.once('listening', r));
   const { port } = server.address();
   // Asks `times` over on one connection and reads only the start of the first answer.
   const ask = (who, times = 1) => new Promise((ok, no) => {
-    const socket = net.connect(port, '127.0.0.1', () => socket.write(`GET /api/keys HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: ${who}\r\n\r\n`.repeat(times)));
+    const socket = net.connect(port, '127.0.0.1', () => socket.write(`GET /api/keys?block=0 HTTP/1.1\r\nHost: localhost\r\nX-Forwarded-For: ${who}\r\n\r\n`.repeat(times)));
     socket.on('error', no);
     socket.once('data', (data) => { socket.pause(); socket.removeAllListeners('error').on('error', () => {}); ok({ socket, status: Number(data.toString('latin1', 9, 12)) }); });
   });

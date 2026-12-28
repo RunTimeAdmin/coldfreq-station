@@ -1,4 +1,5 @@
 // Runs src/app.js in Node with a stand-in page, so tests can watch every request it makes.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 class El {
@@ -30,6 +31,7 @@ const closeLast = () => { timers.forEach(clearInterval); timers = []; };
 
 // answer({ path, since, body }) plays the station: { status, body, time }, or a promise that never settles.
 // time is the station's clock in milliseconds, the same as ours if left out.
+// The call sign list is one block unless a test answers /api/keys/index itself. Its index comes from that block.
 // Opening a page closes the last one. storage is a Map, so a second page can start with what the first one left.
 export async function openPage(storage, answer) {
   closeLast();
@@ -55,9 +57,13 @@ export async function openPage(storage, answer) {
   define('setInterval', (...args) => { const t = realInterval(...args).unref(); timers.push(t); return t; });
   define('fetch', async (address, { body } = {}) => {
     const url = new URL(address);
-    const request = { path: url.pathname, since: Number(url.searchParams.get('since')), body };
+    const request = { path: url.pathname, since: Number(url.searchParams.get('since')), block: Number(url.searchParams.get('block')), body };
     requests.push(request);
-    const reply = await answer(request);
+    let reply = await answer(request);
+    if (request.path === '/api/keys/index' && !reply.index) {
+      reply = await answer({ ...request, path: '/api/keys' });
+      if (reply.body) reply = { ...reply, body: createHash('sha256').update(reply.body).digest().subarray(0, 16) };
+    }
     return new Response(reply.body ?? null, { status: reply.status ?? 200, headers: { 'X-Station-Time': String(reply.time ?? Date.now()), 'X-ColdFreq-PoW-Bits': '0' } });
   });
   await import(`../src/app.js?page=${++opened}`);

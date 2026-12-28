@@ -15,7 +15,8 @@ const KEEP = (24 * 3600) / c.SLOT_SECONDS;
 const LOG_ROWS = 10;
 const INTRO_EVERY = 10; // slots
 const FEED_MAX = 3e6;     // bytes. Enough headroom for 100 slots at 10 x 2,138-byte packets.
-const KEYS_MAX = 10e6;
+const KEY_BLOCK_BYTES = 2e6;
+const KEY_BLOCKS_MAX = 40;
 const CLOCK_SLACK = 5 * 60_000;
 // Holds the locked vault and the last slot checked. Nothing readable goes in here.
 const store = {
@@ -894,6 +895,28 @@ function sealTo(key, text, makeProof) {
   return c.seal(key ?? spare, text, makeProof);
 }
 
+// The station's call sign list, in blocks. It's kept until the page closes, so sending again only downloads the blocks that changed.
+// We always take every block that did, whoever the message is for.
+const keyList = [];
+async function updateKeyList() {
+  const get = async (path, max) => {
+    const res = await call(path);
+    if (!res.ok) throw Object.assign(new Error(), { status: res.status });
+    return readBytes(res, max);
+  };
+  const index = await get('/api/keys/index', KEY_BLOCKS_MAX * 16);
+  keyList.length = Math.floor(index.length / 16);
+  const old = [...keyList.keys()].filter((i) => keyList[i]?.tag !== hex(index.subarray(i * 16, i * 16 + 16)));
+  while (old.length) {
+    await Promise.all(old.splice(0, 4).map(async (i) => {
+      const bytes = await get(`/api/keys?block=${i}`, KEY_BLOCK_BYTES);
+      const keys = [];
+      for (let at = 0; at + c.PUBLIC_KEY_SIZE <= bytes.length; at += c.PUBLIC_KEY_SIZE) keys.push(bytes.subarray(at, at + c.PUBLIC_KEY_SIZE));
+      keyList[i] = { tag: hex(index.subarray(i * 16, i * 16 + 16)), keys, signs: keys.map(c.callSign) };
+    }));
+  }
+}
+
 let drop = null; // a two-person message that isn't fully sent yet, so trying again finishes it instead of starting a new one
 const TOO_FAST = 'Too much has come from your network in a short time. Your message is still here. Wait a few minutes and try again.';
 $('send').onsubmit = async (e) => {
@@ -915,20 +938,22 @@ $('send').onsubmit = async (e) => {
   note('send-note', twoP ? 'Splitting key and locking two packets' : 'Locking your message');
   try {
     // Download the whole list and search it here, so the station never learns who we are looking for.
-    const res = await call('/api/keys');
-    if (res.status === 429) return note('send-note', TOO_FAST);
-    if (!res.ok) throw new Error();
-    const list = await readBytes(res, KEYS_MAX);
+    try {
+      await updateKeyList();
+    } catch (err) {
+      if (err.status === 429) return note('send-note', TOO_FAST);
+      throw err;
+    }
     if (Math.abs(clockSkew) > CLOCK_SLACK) return note('send-note', "Your clock and the station's are more than 5 minutes apart, so nothing was sent. Check the time on your device.");
     // The station could leave a name off the list and watch whether we still send, or time how long we search.
     // So always go through the whole list, always seal something new, and always send it.
     let key = knownKey(to);
     let key2 = twoP ? knownKey(to2) : null;
-    for (let i = 0; i + c.PUBLIC_KEY_SIZE <= list.length; i += c.PUBLIC_KEY_SIZE) {
-      const k = list.slice(i, i + c.PUBLIC_KEY_SIZE);
-      const s = c.callSign(k);
-      if (s === to) key = k;
-      if (twoP && s === to2) key2 = k;
+    for (const { keys, signs } of keyList) {
+      signs.forEach((s, i) => {
+        if (s === to) key = keys[i].slice();
+        if (twoP && s === to2) key2 = keys[i].slice();
+      });
     }
     const postPacket = async (pkt) => {
       const nonce = await solvePowAsync(pkt, powBits);
