@@ -111,7 +111,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     air(slot) {
       if (q.onAir.get(slot)) return;
       const packets = Array.from({ length: PER_SLOT }, decoy);
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE'); // waits its turn if roster.js is writing. A plain BEGIN that reads first fails instead.
       try {
         // In random order. A short queue runs out partway, and the first place is the one read aloud.
         for (const place of shuffled(PER_SLOT)) {
@@ -145,7 +145,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       const { n } = q.keyCount.get();
       if (n >= keysMax && !makeRoom) return 503;
       try { seal(key, ''); } catch { return 400; }
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       try {
         if (n >= keysMax) q.dropKey.run(q.anyKey.get(randomInt(n)).sign);
         q.addKey.run(sign, key);
