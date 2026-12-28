@@ -98,6 +98,54 @@ test('a broken exercise reply does not make the page draw while the lock request
   }
 });
 
+test('an alert comes only when asked for and out of sight, and says nothing about the message', async () => {
+  const shown = [];
+  globalThis.Notification = class {
+    static permission = 'default';
+    static requestPermission = async () => (Notification.permission = 'granted');
+    constructor(title, options) { shown.push({ title, ...options }); }
+  };
+  try {
+    const { me, storage } = await account([]);
+    const queue = [];
+    const start = Math.floor(Date.now() / SLOT) - 6;
+    let at = start;
+    const page = await openPage(storage, ({ path, since }) => {
+      if (path !== '/api/broadcasts') return { status: 204 };
+      const packet = since < at + 1 && queue.shift();
+      return { body: packet ? packSlot(at += 1, [packet]) : new Uint8Array(0) };
+    });
+    document.hasFocus = () => !document.hidden;
+    page.$('unlock-pass').value = PASS;
+    await page.$('unlock').submit();
+    const arrive = async (text) => {
+      const count = page.$('inbox').children.length;
+      queue.push(c.seal(me.publicKey, text));
+      await until(() => page.$('inbox').children.length === count + 1);
+    };
+    document.hidden = true;
+    await arrive('one');
+    assert.equal(shown.length, 0, 'off until turned on');
+    assert.equal(page.$('alerts').hidden, false);
+    await page.$('alerts').onclick();
+    assert.equal(shown.length, 1, 'shows what one looks like');
+    await arrive('secret two');
+    assert.equal(shown.length, 2);
+    // A picture or sound would be fetched from the station, which gives away whose broadcast it was.
+    assert.deepEqual(shown[1], { title: 'ColdFreq', body: 'A message arrived. Open the ColdFreq tab to read it.', tag: 'coldfreq' });
+    await pause(1500);
+    assert.equal(shown.length, 2, 'once per message');
+    document.hidden = false;
+    await arrive('three');
+    assert.equal(shown.length, 2, 'not while looking at the page');
+    await page.$('alerts').onclick();
+    document.hidden = true;
+    await arrive('four');
+    assert.equal(shown.length, 2, 'off again');
+    page.close();
+  } finally { delete globalThis.Notification; }
+});
+
 test('erase all leaves a message that has not been shown yet', async () => {
   const { me, storage } = await account(['a', 'b'].map((id) => ({ slot: 5, id, text: `old ${id}` })));
   const start = Date.now();
