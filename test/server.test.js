@@ -73,7 +73,7 @@ test('a database from before the size changed keeps its keys and drops its packe
   old.prepare('INSERT INTO keys VALUES (?, ?)').run(c.callSign(ann.publicKey), ann.publicKey);
   old.close();
   let s = createStation(path);
-  assert.deepEqual([s.waiting(), s.feed(0).length, s.keys().length], [0, 0, c.PUBLIC_KEY_SIZE]);
+  assert.deepEqual([s.waiting(), s.feed(0).length, s.keyBlock(0).length], [0, 0, c.PUBLIC_KEY_SIZE]);
   s.air(1); s.send(c.decoy()); s.close();
   s = createStation(path);
   assert.deepEqual([s.waiting(), read(s).length], [1, 1], 'only once');
@@ -88,11 +88,11 @@ test('a database from before the size changed keeps its keys and drops its packe
 
 test('a new key shows up in the list straight away', () => {
   const s = createStation(':memory:');
-  assert.equal(s.keys().length, 0);
+  assert.equal(s.keyIndex().length, 0);
   s.register(ann.publicKey);
-  assert.deepEqual(new Uint8Array(s.keys()), ann.publicKey);
+  assert.deepEqual(new Uint8Array(s.keyBlock(0)), ann.publicKey);
   s.register(c.keysFromSeed(c.newSeed()).publicKey);
-  assert.equal(s.keys().length, 2 * c.PUBLIC_KEY_SIZE);
+  assert.equal(s.keyBlock(0).length, 2 * c.PUBLIC_KEY_SIZE);
   s.close();
 });
 
@@ -120,7 +120,9 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   assert.equal(await post('/api/keys', new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
   assert.equal(await post('/api/keys', ann.publicKey), 204);
   assert.equal((await fetch(base)).headers.get('cross-origin-opener-policy'), 'same-origin', 'a site that opened ours must not be able to change its address');
-  const keys = new Uint8Array(await (await fetch(`${base}/api/keys`)).arrayBuffer());
+  for (const ask of ['', '?block=', '?block=1', '?block=-1', '?block=0.5', '?block=9999']) assert.equal((await fetch(`${base}/api/keys${ask}`)).status, 404, ask);
+  assert.equal((await (await fetch(`${base}/api/keys/index`)).arrayBuffer()).byteLength, 16);
+  const keys = new Uint8Array(await (await fetch(`${base}/api/keys?block=0`)).arrayBuffer());
   assert.equal(c.callSign(keys), c.callSign(ann.publicKey));
   assert.match(await (await fetch(`${base}/guide.html`)).text(), /How to use ColdFreq/);
   for (const page of ['privacy', 'terms', 'contact']) {
@@ -169,7 +171,7 @@ test('another program writing to the database only delays a broadcast or a new k
   assert.deepEqual(read(s).map(texts), [['on time']]);
   const bob = c.keysFromSeed(c.newSeed()).publicKey;
   await busy(() => assert.equal(s.register(bob), 204)); // the list is full, so this reads before it writes
-  assert.deepEqual(new Uint8Array(s.keys()), bob);
+  assert.deepEqual(new Uint8Array(s.keyBlock(0)), bob);
   s.close();
 });
 
@@ -179,7 +181,7 @@ test('a full key list takes a new key in place of an old one, and a restore neve
   for (const key of keys) {
     assert.equal(s.register(key), 204);
     assert.ok(s.listed(key));
-    assert.ok(s.keys().length <= 5 * c.PUBLIC_KEY_SIZE);
+    assert.ok(s.keyBlock(0).length <= 5 * c.PUBLIC_KEY_SIZE);
   }
   const listed = () => keys.filter((key) => s.listed(key));
   const before = listed();
@@ -189,10 +191,38 @@ test('a full key list takes a new key in place of an old one, and a restore neve
   for (const key of before) assert.equal(s.register(key), 204);
   assert.deepEqual(listed(), before, 'coming back while listed pushes nobody out');
   const dropped = keys.find((key) => !s.listed(key));
-  assert.equal(s.register(dropped, false), 503);
+  assert.equal(s.restore([dropped, keys.find((key) => s.listed(key))]), 1);
+  assert.deepEqual(listed(), before);
   assert.equal(s.register(new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
   assert.deepEqual(listed(), before, 'a bad key pushes nobody out');
   assert.equal(s.register(dropped), 204);
   assert.ok(s.listed(dropped));
+  s.close();
+});
+
+test('the key list comes in blocks, and a change only touches the block it is in', () => {
+  const s = createStation(':memory:');
+  assert.equal(s.keyIndex().length, 0);
+  assert.equal(s.keyBlock(0), undefined);
+  // Any bytes will do for a key here, apart from the ML-KEM numbers having to be small enough.
+  const key = (n) => { const k = new Uint8Array(c.PUBLIC_KEY_SIZE); new DataView(k.buffer).setUint32(c.PUBLIC_KEY_SIZE - 36, n); k[c.PUBLIC_KEY_SIZE - 1] = 9; return k; };
+  assert.equal(s.restore(Array.from({ length: 1251 }, (_, i) => key(i))), 1251);
+  const tags = () => s.keyIndex().toString('hex').match(/.{32}/g);
+  const all = () => tags().flatMap((_, i) => { const b = s.keyBlock(i); return Array.from({ length: b.length / c.PUBLIC_KEY_SIZE }, (_, k) => c.callSign(b.subarray(k * c.PUBLIC_KEY_SIZE, (k + 1) * c.PUBLIC_KEY_SIZE))); });
+  const before = tags();
+  assert.equal(before.length, 2);
+  assert.equal(all().length, 1251);
+  assert.deepEqual(all().slice(0, 1250), all().slice(0, 1250).sort(), 'a block does not show who joined first');
+  s.register(key(1251));
+  assert.equal(tags()[0], before[0]);
+  assert.notEqual(tags()[1], before[1]);
+  const gone = c.callSign(key(7));
+  assert.equal(s.dropKey(gone), true);
+  assert.equal(s.dropKey(gone), false);
+  assert.equal(new Set(all()).size, 1251, 'nobody else is lost or listed twice');
+  assert.ok(!all().includes(gone));
+  assert.equal(s.keyBlock(2), undefined);
+  assert.equal(s.restore([key(7), key(8)]), 2, 'one new, one already there');
+  assert.equal(new Set(all()).size, 1252);
   s.close();
 });

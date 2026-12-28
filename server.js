@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -15,8 +15,10 @@ export const PER_SLOT = 5; // broadcasts in every slot, messages or not. The pag
 const QUEUE_MAX = 500;
 const CROWDED = 100; // waiting messages. Past this, SEND_CROWDED keeps places for people who haven't sent lately.
 const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven't sent today.
-// shortcut: listeners download the whole call sign list before sending (6 MB when full), split it into fixed blocks past 5,000
-const KEYS_MAX = 5000;
+// Senders download the whole call sign list, so the station never learns who they want. It comes in blocks, and a page that's
+// still open only gets the ones that changed. A full list is 24 MB. The page accepts up to KEY_BLOCKS_MAX blocks.
+const KEYS_MAX = 20_000;
+const KEY_BLOCK = 1250;
 const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
 
 const MINUTE = 60_000;
@@ -91,12 +93,10 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     enqueue: 'INSERT OR IGNORE INTO queue3 VALUES (?, ?)',
     feedCount: 'SELECT COUNT(DISTINCT slot) slots, COUNT(*) packets FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?)',
     feed: 'SELECT slot, packet FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?) ORDER BY slot, place',
-    keyCount: 'SELECT COUNT(*) n FROM keys',
     hasKey: 'SELECT 1 FROM keys WHERE sign = ?',
-    anyKey: 'SELECT sign FROM keys LIMIT 1 OFFSET ?',
     dropKey: 'DELETE FROM keys WHERE sign = ?',
     addKey: 'INSERT INTO keys VALUES (?, ?)',
-    keys: 'SELECT key FROM keys ORDER BY sign',
+    keys: 'SELECT sign, key FROM keys',
     rosterCount: 'SELECT COUNT(*) n FROM roster WHERE ex = ?',
     hasRoster: 'SELECT 1 FROM roster WHERE ex = ? AND handle = ?',
     addRoster: 'INSERT OR IGNORE INTO roster VALUES (?, ?, ?)',
@@ -104,7 +104,16 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     roster: 'SELECT handle, at FROM roster WHERE ex = ? ORDER BY at',
   }).map(([k, sql]) => [k, db.prepare(sql)]));
 
-  let keyList = null; // built once and reused until a key is added, since it can reach 6 MB
+  // Every listed call sign and its key. The place here picks the block, so nobody can choose which block they land in.
+  const listed = q.keys.all();
+  const blocks = []; // each one built once and reused until a key in it changes
+  const changed = (place) => { delete blocks[Math.floor(place / KEY_BLOCK)]; };
+  const blockAt = (i) => {
+    if (blocks[i] || i * KEY_BLOCK >= listed.length) return blocks[i];
+    const part = listed.slice(i * KEY_BLOCK, (i + 1) * KEY_BLOCK).sort((a, b) => (a.sign < b.sign ? -1 : 1)); // sorted, which hides who joined first
+    const body = Buffer.concat(part.map((r) => r.key));
+    return (blocks[i] = { body, tag: createHash('sha256').update(body).digest().subarray(0, 16) });
+  };
 
   return {
     close: () => db.close(),
@@ -142,23 +151,47 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     listed: (key) => Boolean(q.hasKey.get(callSign(key))),
     // Once the list is full, a new key takes the place of a random one, so nobody can lock newcomers out by filling it.
     // Going by age would mean recording visits. Whoever was dropped is listed again the next time they unlock.
-    register(key, makeRoom = true) {
+    register(key) {
       const sign = callSign(key);
       if (q.hasKey.get(sign)) return 204;
-      const { n } = q.keyCount.get();
-      if (n >= keysMax && !makeRoom) return 503;
+      const full = listed.length >= keysMax;
       try { seal(key, ''); } catch { return 400; }
+      const place = full ? randomInt(listed.length) : listed.length;
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (n >= keysMax) q.dropKey.run(q.anyKey.get(randomInt(n)).sign);
+        if (full) q.dropKey.run(listed[place].sign);
         q.addKey.run(sign, key);
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
         throw err;
       }
-      keyList = null;
+      listed[place] = { sign, key };
+      changed(place);
       return 204;
+    },
+    // Adds saved keys while there's room, all in one write, and returns how many of them are listed.
+    // Never in place of a key that's there already, or a full list would drop some of what it just restored.
+    // The keys were checked when they were first added. Doing it again would take minutes for a full list.
+    restore(keys) {
+      let n = 0;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const key of keys) {
+          const sign = callSign(key);
+          if (!q.hasKey.get(sign)) {
+            if (listed.length >= keysMax) continue;
+            q.addKey.run(sign, key);
+            changed(listed.push({ sign, key }) - 1);
+          }
+          n++;
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK'); // the list in memory is wrong after this, but only keys.js calls restore, and it stops here
+        throw err;
+      }
+      return n;
     },
     feedSize(since) {
       const { slots, packets } = q.feedCount.get(since, FEED_PAGE);
@@ -169,7 +202,9 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       for (const { slot, packet } of q.feed.all(since, FEED_PAGE)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
       return Buffer.concat([...slots].map(([slot, packets]) => packSlot(slot, packets)));
     },
-    keys: () => (keyList ??= Buffer.concat(q.keys.all().map((r) => r.key))),
+    keyBlock: (i) => blockAt(i)?.body,
+    // 16 bytes for each block, which change when the block does.
+    keyIndex: () => Buffer.concat(Array.from({ length: Math.ceil(listed.length / KEY_BLOCK) }, (_, i) => blockAt(i).tag)),
     // Returns whether the name was added, or else why not.
     logRoster(ex, handle, at) {
       if (q.hasRoster.get(ex, handle)) return 'taken';
@@ -178,8 +213,14 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       return 'added';
     },
     dropKey(sign) {
-      keyList = null;
-      return q.dropKey.run(sign).changes > 0;
+      const place = listed.findIndex((r) => r.sign === sign);
+      if (place < 0) return false;
+      q.dropKey.run(sign);
+      changed(place);
+      changed(listed.length - 1);
+      const last = listed.pop();
+      if (last.sign !== sign) listed[place] = last;
+      return true;
     },
     dropRoster: (ex, handle) => q.dropRoster.run(ex, handle).changes > 0,
     roster: (ex) => q.roster.all(ex),
@@ -295,7 +336,12 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         if (!Number.isSafeInteger(since) || since < 0) return reply(400);
         return download(station.feedSize(since), () => station.feed(since));
       }
-      if (url.pathname === '/api/keys') return download(station.keys().length, station.keys);
+      if (url.pathname === '/api/keys/index') return reply(200, station.keyIndex(), 'application/octet-stream');
+      if (url.pathname === '/api/keys') {
+        const ask = url.searchParams.get('block') ?? '';
+        const block = /^\d{1,3}$/.test(ask) ? station.keyBlock(Number(ask)) : null;
+        return block ? download(block.length, () => block) : reply(404);
+      }
       if (url.pathname === '/api/puzzle') {
         const puzzle = puzzleFor(puzzles, Date.now(), { review, ask: url.searchParams.get('n') });
         return puzzle ? reply(200, puzzle, 'application/json') : reply(204);

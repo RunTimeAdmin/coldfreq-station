@@ -188,3 +188,37 @@ test('a message to a hidden name takes as long to send as one to a listed name',
   const ratio = quick(taken.listed) / quick(taken.hidden);
   assert.ok(ratio > 0.62 && ratio < 1.6, `listed ${quick(taken.listed).toFixed(1)} ms, hidden ${quick(taken.hidden).toFixed(1)} ms`);
 });
+
+test('the page takes every block of the key list that changed, whoever the message is for', async () => {
+  const blocks = [[other], [ann.publicKey], [bob.publicKey], [stranger()], [stranger()], [stranger()]].map((keys) => Buffer.concat(keys));
+  const tag = (i) => Buffer.from(c.fingerprint(blocks[i])).subarray(0, 16);
+  const asked = [];
+  for (const to of [ann.publicKey, bob.publicKey, stranger()]) {
+    const change = blocks[4];
+    const sentPackets = [];
+    const page = await openPage(new Map(), ({ path, block, body }) => {
+      if (path === '/api/keys/index') return { index: true, body: Buffer.concat(blocks.map((_, i) => tag(i))) };
+      if (path === '/api/keys') return { body: blocks[block] };
+      if (path === '/api/send') { sentPackets.push(body); return { status: 202 }; }
+      return quiet({ path });
+    });
+    const send = async () => {
+      const from = page.requests.length;
+      page.$('to').value = c.callSign(to);
+      page.$('text').value = 'hello';
+      await page.$('send').submit();
+      return page.requests.slice(from).filter((r) => r.path === '/api/keys').map((r) => r.block);
+    };
+    const first = await send();
+    const second = await send();
+    blocks[4] = Buffer.from(stranger());
+    asked.push([first, second, await send()]);
+    blocks[4] = change;
+    page.close();
+    assert.equal(sentPackets.length, 3);
+    for (const who of [ann, bob]) assert.equal(sentPackets.filter((p) => c.open(who.secretKey, p)).length, who.publicKey === to ? 3 : 0);
+  }
+  assert.deepEqual(asked[0], [[0, 1, 2, 3, 4, 5], [], [4]]);
+  assert.deepEqual(asked[1], asked[0]);
+  assert.deepEqual(asked[2], asked[0], 'a name that is not listed');
+});

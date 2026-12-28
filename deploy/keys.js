@@ -9,17 +9,22 @@ import { createStation } from '../server.js';
 import { PUBLIC_KEY_SIZE, normalizeCallSign } from '../src/crypto.js';
 
 if (process.argv[2] === 'save') {
-  const res = await fetch(`http://127.0.0.1:${process.env.PORT || 5195}/api/keys`);
-  if (!res.ok) throw new Error(`the station answered ${res.status}`);
-  const list = Buffer.from(await res.arrayBuffer());
+  const get = async (path) => {
+    const res = await fetch(`http://127.0.0.1:${process.env.PORT || 5195}${path}`);
+    if (!res.ok) throw new Error(`the station answered ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  };
+  const parts = [];
+  const blocks = (await get('/api/keys/index')).length / 16;
+  for (let i = 0; i < blocks; i++) parts.push(await get(`/api/keys?block=${i}`));
+  const list = Buffer.concat(parts);
   for (let at = 0; at < list.length;) at += writeSync(1, list, at);
 } else if (process.argv[2] === 'restore') {
   const list = readFileSync(0);
   if (!list.length || list.length % PUBLIC_KEY_SIZE) throw new Error('that is not a saved key list');
   const station = createStation(fileURLToPath(new URL('../data/station.db', import.meta.url)));
-  let added = 0;
-  // Never in place of a key that's there already, or a full list would drop some of what it just restored.
-  for (let at = 0; at < list.length; at += PUBLIC_KEY_SIZE) if (station.register(list.subarray(at, at + PUBLIC_KEY_SIZE), false) === 204) added++;
+  const keys = Array.from({ length: list.length / PUBLIC_KEY_SIZE }, (_, i) => list.subarray(i * PUBLIC_KEY_SIZE, (i + 1) * PUBLIC_KEY_SIZE));
+  const added = station.restore(keys);
   station.close();
   console.log(`${added} of ${list.length / PUBLIC_KEY_SIZE} keys are in the list`);
 } else if (process.argv[2] === 'remove') {
