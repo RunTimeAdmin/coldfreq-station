@@ -43,7 +43,7 @@ Two contacts can save the same code word to prove who wrote what. The browser tu
 
 ## The two-person rule
 
-The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. One half can't open it, though it shows how long the message is. These messages hold up to 410 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
+The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. The locked text is always the same size, so one half can't open it or show how long the message is. These messages hold up to 685 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
 
 ## What the browser saves
 

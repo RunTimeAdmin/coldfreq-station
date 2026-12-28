@@ -6,44 +6,56 @@
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 
-const PREFIX = 'CF2P|1|';
 const KEY_SIZE = 32;
 const DROP_SIZE = 4;
 const NONCE = new Uint8Array(12);
 
-const xor = (a, b) => Uint8Array.from(a, (v, i) => v ^ b[i]);
-const aadOf = (dropId) => new TextEncoder().encode(`coldfreq-2p-v1|${dropId}`);
+// Version 2 is base64 and always the same size, so a half doesn't show how long the message is. We only write this one:
+//   CF2P|2|DROP ID|A or B|half of K (43)|ChaCha20-Poly1305 of [length u16][text][zero padding] (938), TEXT_MAX characters in all
+// Version 1 was hex with no padding. Saved messages can still be in it, so we go on reading it.
+export const TWO_PERSON_MAX = 685; // bytes of UTF-8
+const SHARE_CHARS = 43;
+const CIPHER_CHARS = 938;
 
-export const TWO_PERSON_OVERHEAD = 180; // conservative byte budget inside TEXT_MAX
+const xor = (a, b) => Uint8Array.from(a, (v, i) => v ^ b[i]);
+const aadOf = (version, dropId) => new TextEncoder().encode(`coldfreq-2p-v${version}|${dropId}`);
+const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '');
+const base64ToHex = (text) => bytesToHex(Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0)));
 
 export function makeTwoPerson(plaintext) {
+  const text = new TextEncoder().encode(plaintext);
+  if (text.length > TWO_PERSON_MAX) throw new Error('Message is too long');
+  const padded = new Uint8Array(2 + TWO_PERSON_MAX);
+  new DataView(padded.buffer).setUint16(0, text.length);
+  padded.set(text, 2);
   const dropId = bytesToHex(crypto.getRandomValues(new Uint8Array(DROP_SIZE))).toUpperCase();
   const key = crypto.getRandomValues(new Uint8Array(KEY_SIZE));
   const shareA = crypto.getRandomValues(new Uint8Array(KEY_SIZE));
   const shareB = xor(key, shareA);
-  const cipher = chacha20poly1305(key, NONCE, aadOf(dropId)).encrypt(new TextEncoder().encode(plaintext));
-  const cipherHex = bytesToHex(cipher);
-  const halfA = bytesToHex(shareA).toUpperCase();
-  const halfB = bytesToHex(shareB).toUpperCase();
+  const cipher = toBase64(chacha20poly1305(key, NONCE, aadOf(2, dropId)).encrypt(padded));
   return {
     dropId,
-    halfA,
-    halfB,
-    packetA: `${PREFIX}${dropId}|A|${halfA}|${cipherHex}`,
-    packetB: `${PREFIX}${dropId}|B|${halfB}|${cipherHex}`,
+    halfA: bytesToHex(shareA).toUpperCase(),
+    halfB: bytesToHex(shareB).toUpperCase(),
+    packetA: `CF2P|2|${dropId}|A|${toBase64(shareA)}|${cipher}`,
+    packetB: `CF2P|2|${dropId}|B|${toBase64(shareB)}|${cipher}`,
   };
 }
 
 export function parseTwoPerson(text) {
-  if (typeof text !== 'string' || !text.startsWith(PREFIX)) return null;
-  const parts = text.slice(PREFIX.length).split('|');
-  if (parts.length !== 4) return null;
-  const [dropId, role, shareHex, cipherHex] = parts;
+  if (typeof text !== 'string') return null;
+  const parts = text.split('|');
+  if (parts.length !== 6 || parts[0] !== 'CF2P') return null;
+  const [, version, dropId, role, share, cipher] = parts;
   if (!/^[0-9A-F]{8}$/.test(dropId)) return null;
   if (role !== 'A' && role !== 'B') return null;
-  if (!/^[0-9A-F]{64}$/.test(shareHex)) return null;
-  if (!/^[0-9a-f]{32,}$/.test(cipherHex) || cipherHex.length % 2 !== 0) return null;
-  return { dropId, role, shareHex, cipherHex };
+  if (version === '2') {
+    if (share.length !== SHARE_CHARS || cipher.length !== CIPHER_CHARS || !/^[A-Za-z0-9+/]+$/.test(share + cipher)) return null;
+    return { version: 2, dropId, role, shareHex: base64ToHex(share).toUpperCase(), cipherHex: base64ToHex(cipher) };
+  }
+  if (version !== '1' || !/^[0-9A-F]{64}$/.test(share)) return null;
+  if (!/^[0-9a-f]{32,}$/.test(cipher) || cipher.length % 2 !== 0) return null;
+  return { version: 1, dropId, role, shareHex: share, cipherHex: cipher };
 }
 
 export function formatShare(dropId, shareHex) {
@@ -66,8 +78,10 @@ export function combineTwoPerson(envelope, partnerShareInput) {
   if (!otherHex) return null;
   try {
     const key = xor(hexToBytes(envelope.shareHex.toLowerCase()), hexToBytes(otherHex.toLowerCase()));
-    const plain = chacha20poly1305(key, NONCE, aadOf(envelope.dropId)).decrypt(hexToBytes(envelope.cipherHex));
-    return new TextDecoder().decode(plain);
+    const plain = chacha20poly1305(key, NONCE, aadOf(envelope.version, envelope.dropId)).decrypt(hexToBytes(envelope.cipherHex));
+    if (envelope.version === 1) return new TextDecoder().decode(plain);
+    const size = new DataView(plain.buffer, plain.byteOffset).getUint16(0);
+    return size > TWO_PERSON_MAX ? null : new TextDecoder().decode(plain.subarray(2, 2 + size));
   } catch {
     return null;
   }
