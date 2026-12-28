@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from '../src/twoperson.js';
+import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from '../src/twoperson.js';
 import * as c from '../src/crypto.js';
 
 test('two-person drop opens only when both halves are combined', () => {
@@ -30,6 +30,32 @@ test('two-person packets fit inside standard X-Wing packets', () => {
   const envA = parseTwoPerson(c.open(ann.secretKey, sealedA).text);
   const envB = parseTwoPerson(c.open(bob.secretKey, sealedB).text);
   assert.equal(combineTwoPerson(envA, envB.shareHex), 'Command post test message.');
+});
+
+test('the longest message fits exactly, and every message is the same size', () => {
+  const longest = 'é'.repeat(342) + 'x'; // 685 bytes
+  assert.equal(c.textSize(longest), TWO_PERSON_MAX);
+  for (const text of ['', 'a', '🚢 at noon', longest]) {
+    const { packetA, packetB } = makeTwoPerson(text);
+    assert.equal(packetA.length, c.TEXT_MAX);
+    assert.equal(packetB.length, c.TEXT_MAX);
+    assert.equal(combineTwoPerson(parseTwoPerson(packetA), parseTwoPerson(packetB).shareHex), text);
+  }
+  assert.throws(() => makeTwoPerson(`${longest}x`), /too long/);
+});
+
+test('messages from the first version still open', () => {
+  // Made by the code from before version 2.
+  const packetA = 'CF2P|1|5BE49641|A|53FD4C613802B84C5455BAC04D8C8D156E6F74EBD239CE3BC73169401F6C53E3|b4e2bbc1d483f165473b5f1574b984f5a62a3abc8cfc3059fc85d2b25a63391e0c887678b165b42e991dc8a3562a42';
+  const packetB = 'CF2P|1|5BE49641|B|0690814F4EB503561EA1952B6F969F662A8A325F9B81EDCFD342D8D37D0866C8|b4e2bbc1d483f165473b5f1574b984f5a62a3abc8cfc3059fc85d2b25a63391e0c887678b165b42e991dc8a3562a42';
+  assert.equal(combineTwoPerson(parseTwoPerson(packetA), parseTwoPerson(packetB).shareHex), 'Old drop: meet at the pier 🚢');
+});
+
+test('a damaged drop is not taken for one, or does not open', () => {
+  const { packetA, halfB } = makeTwoPerson('hello');
+  for (const bad of ['', 'CF2P|2|', packetA.slice(0, -1), `${packetA}A`, packetA.replace('|2|', '|3|'), packetA.replace('|2|', '|1|'), packetA.replace('|A|', '|C|'), `${packetA.slice(0, -1)}=`, `${packetA}|x`]) assert.equal(parseTwoPerson(bad), null);
+  const flipped = parseTwoPerson(packetA.slice(0, 500) + (packetA[500] === 'A' ? 'B' : 'A') + packetA.slice(501));
+  assert.equal(combineTwoPerson(flipped, halfB), null);
 });
 
 test('wrong drop ID prefix is rejected', () => {

@@ -5,7 +5,7 @@ import { moveFocus } from './focus.js';
 import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
 import { startExercise } from './exercise-view.js';
-import { TWO_PERSON_OVERHEAD, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
+import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
 import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVolume, startRadio, stopRadio } from './audio.js';
@@ -913,7 +913,7 @@ window.addEventListener('hashchange', readInvite); // a link opened while the pa
 const isTwoPerson = () => Boolean($('two-person-toggle')?.checked);
 const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
 const left = () => {
-  const budget = isTwoPerson() ? Math.floor((c.TEXT_MAX - TWO_PERSON_OVERHEAD) / 2) : c.TEXT_MAX - (codeOf(c.normalizeCallSign($('to').value)) ? c.PROOF_SIZE : 0);
+  const budget = isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(c.normalizeCallSign($('to').value)) ? c.PROOF_SIZE : 0);
   return budget - c.textSize($('text').value);
 };
 $('text').oninput = () => {
