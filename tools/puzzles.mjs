@@ -3,10 +3,12 @@
 //   node tools/puzzles.mjs redo 3 7          new codes for these, which then need approving again
 //   node tools/puzzles.mjs approve 1 2 3     after solving them at http://localhost:5195
 //   node tools/puzzles.mjs start 2027-01-15  lock 1 goes up at 00:00 UTC that day, then one a day
+// With a start date set, make and redo give Saturdays and Sundays harder locks. Redo them if you move the date.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { gamesFile } from '../src/games.js';
 import { fits, report, sealNote, solutions } from '../src/puzzle.js';
+import { effort } from './effort.mjs';
 
 const FILE = gamesFile('puzzles.json');
 const notes = readFileSync(gamesFile('notes.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
@@ -18,8 +20,11 @@ const newCode = () => {
 };
 const ALL = solutions([]);
 
-// Fewer clues make a harder lock. The first two days start gently, then it goes easy, medium, hard.
-const level = (i) => (i < 2 ? 6 : [6, 5, 4][(i - 2) % 3]);
+// The first two days start gently, whatever day it is. After that weekends are hard, and the rest take turns with 6, 5 and 4 clues.
+const hard = (i) => i > 1 && data.start !== null && [0, 6].includes(new Date(Date.parse(data.start) + i * 86400_000).getUTCDay());
+const level = (i) => (i < 2 ? 6 : hard(i) ? 4 : [6, 5, 4][(i - 2) % 3]);
+// The number of clues says little about how hard a lock is, so effort() has to agree too.
+const fair = (i, tries) => (hard(i) ? tries >= 30 && tries <= 70 : tries <= 20);
 
 function make(i) {
   const size = level(i);
@@ -27,18 +32,21 @@ function make(i) {
     const code = newCode();
     const clues = [];
     let left = ALL;
-    while (clues.length < size) {
+    for (let tries = 0; clues.length < size && tries < 500; tries++) {
       const guess = newCode();
       const [place, misplaced] = report(guess, code);
       // A near miss gives it away. Easy locks have one code with nothing right, which is a kind place to start.
       if (place > 2 || place + misplaced > 3) continue;
       if (size === 6 ? clues.length === 0 && place + misplaced > 0 : place + misplaced === 0) continue;
+      const rest = left.filter((x) => fits(x, [[guess, place, misplaced]]));
+      // Few last clues leave one answer, so it's quicker to try more of them than to start over.
+      if (clues.length === size - 1 ? rest.length > 1 : rest.length === 1) continue;
       clues.push([guess, place, misplaced]);
-      left = left.filter((x) => fits(x, [clues.at(-1)]));
-      if (left.length === 1) break;
+      left = rest;
     }
     // One answer, the right number of clues, and every clue needed.
     if (left.length !== 1 || clues.length !== size) continue;
+    if (!fair(i, effort(clues))) continue;
     if (clues.some((_, k) => solutionsWithout(clues, k) === 1)) continue;
     return { clues, box: sealNote(code, clues, notes[i]), ok: false };
   }

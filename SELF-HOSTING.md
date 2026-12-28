@@ -44,7 +44,7 @@ node tools/puzzles.mjs approve 1 2 3 4 5
 node tools/puzzles.mjs start 2027-02-01
 ```
 
-Restart the station after steps 3 and 4, since it reads the file when it starts. With Docker, that's `docker compose -f docker-compose.selfhost.yml restart`. To change one note later, edit its line, run `node tools/puzzles.mjs redo 3` with its number, then approve it again.
+Restart the station after steps 3 and 4, since it reads the file when it starts. With Docker, that's `docker compose -f docker-compose.selfhost.yml restart`. Weekend locks come out harder if the start date is set before `make`, so run `start` first if you want that. To change one note later, edit its line, run `node tools/puzzles.mjs redo 3` with its number, then approve it again.
 
 Without `HOSTNAMES` set, all locks appear with `Back` and `Next` controls for previewing. With `HOSTNAMES` set, only the approved lock for the current UTC day is served.
 
