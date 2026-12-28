@@ -14,6 +14,7 @@ const KEEP_SLOTS = (24 * 3600) / SLOT_SECONDS;
 export const PER_SLOT = 5; // broadcasts in every slot, messages or not. The page accepts up to PER_SLOT_MAX.
 const QUEUE_MAX = 500;
 const CROWDED = 100; // waiting messages. Past this, SEND_CROWDED keeps places for people who haven't sent lately.
+const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven't sent today.
 // shortcut: listeners download the whole call sign list before sending (6 MB when full), split it into fixed blocks past 5,000
 const KEYS_MAX = 5000;
 const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
@@ -27,9 +28,11 @@ const HOLD_STATION = 150e6;
 // How long a visitor may take over one reply. The page itself gives up on broadcasts and keys after 15 seconds.
 const READ_MAX = 20_000;
 // About five messages a minute air. The hourly rule stops one or two networks keeping the queue crowded,
-// and the crowded rule stops a few dozen keeping it full.
+// the crowded rule stops a few dozen keeping it full, and the packed rule stops several hundred.
+// Two at once, because a two-person message is two packets.
 const SEND = [{ name: 'send', max: 10, window: 10 * MINUTE }, { name: 'send-hour', max: 30, window: 60 * MINUTE }];
 const SEND_CROWDED = { name: 'send-crowded', max: 2, window: 60 * MINUTE };
+const SEND_PACKED = { name: 'send-packed', max: 2, window: 12 * 60 * MINUTE };
 const EXERCISE = [{ name: 'exercise', max: 3, window: 10 * MINUTE }, { name: 'exercise-day', max: 5, window: 24 * 60 * MINUTE }];
 const ROSTER_MAX = 50; // names per exercise
 const REGISTER = [{ name: 'key', max: 5, window: 10 * MINUTE }, { name: 'key-day', max: 20, window: 24 * 60 * MINUTE }];
@@ -222,7 +225,7 @@ async function readJson(req, max) {
 // share multiplies every limit, for a station whose visitors all arrive from one address, as they do over Tor.
 export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now } = {}) {
   const limit = createLimits(now);
-  const hold = createHolds(HOLD_NETWORK * share, HOLD_STATION);
+  const hold = createHolds(HOLD_NETWORK, HOLD_STATION, share);
   const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
   const sending = new WeakMap(); // connection -> replies still going out. One waiting behind another gets no 'close' if the visitor leaves.
   let warned = false;
@@ -283,7 +286,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         const waiting = station.waiting();
         if (waiting >= QUEUE_MAX) return reply(503); // before counting it against the sender
         const crowded = waiting >= CROWDED;
-        if (!take(who, [...SEND, { ...SEND_CROWDED, watch: !crowded }])) return reply(crowded ? 503 : 429);
+        if (!take(who, [...SEND, { ...SEND_CROWDED, watch: !crowded }, { ...SEND_PACKED, watch: waiting < PACKED }])) return reply(crowded ? 503 : 429);
         return reply(station.send(body));
       }
       if (req.method !== 'GET' && (req.method !== 'HEAD' || url.pathname.startsWith('/api/'))) return reply(405);

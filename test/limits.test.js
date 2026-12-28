@@ -8,10 +8,11 @@ import * as c from '../src/crypto.js';
 
 test('an IPv6 /64 is one network, however the address is written', () => {
   assert.deepEqual(networksOf('2001:db8:1:2::1'), networksOf('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
-  assert.notEqual(networksOf('2001:db8:1:2::1')[0], networksOf('2001:db8:1:3::1')[0]);
-  assert.equal(networksOf('2001:db8:1:2::1')[1], networksOf('2001:db8:1:3::1')[1]);
-  assert.deepEqual(networksOf('::1'), ['0:0:0:0::/64', '0:0:0::/48']);
-  assert.deepEqual(networksOf('203.0.113.9'), ['203.0.113.9']);
+  assert.notDeepEqual(networksOf('2001:db8:1:2::1')[0], networksOf('2001:db8:1:3::1')[0]);
+  assert.deepEqual(networksOf('2001:db8:1:2::1')[1], networksOf('2001:db8:1:3::1')[1]);
+  assert.deepEqual(networksOf('::1'), [['0:0:0:0::/64', 1], ['0:0:0::/48', 4], ['0:0::/32', 64]]);
+  assert.deepEqual(networksOf('203.0.113.9'), [['203.0.113.9', 1], ['203.0.113.0/24', 16]]);
+  assert.deepEqual(networksOf('unknown'), [['unknown', 1]]);
 });
 
 test('X-Forwarded-For is only believed when our own proxy wrote it', () => {
@@ -39,11 +40,16 @@ test('an allowance refills over time, and refusals use nothing up', () => {
   assert.equal(tries(10), 3);
 });
 
-test('hopping around an IPv6 /48 does not help much', () => {
-  const take = createLimits(() => 1e12);
-  let n = 0;
-  for (let i = 0; i < 500; i++) n += take(`2001:db8:1:${i.toString(16)}::1`, [{ name: 'x', max: 3, window: 3000 }]);
-  assert.equal(n, 12);
+test('hopping around a block of addresses does not help much', () => {
+  const taken = (address) => {
+    const take = createLimits(() => 1e12);
+    let n = 0;
+    for (let i = 0; i < 1000; i++) n += take(address(i), [{ name: 'x', max: 3, window: 3000 }]);
+    return n;
+  };
+  assert.equal(taken((i) => `2001:db8:1:${i.toString(16)}::1`), 12, 'an IPv6 /48');
+  assert.equal(taken((i) => `2001:db8:${i.toString(16)}::1`), 192, 'an IPv6 /32');
+  assert.equal(taken((i) => `203.0.113.${i % 256}`), 48, 'an IPv4 /24');
 });
 
 test('flooding one limit does not wipe the counts for another', () => {
@@ -68,15 +74,21 @@ test('a few networks cannot fill the queue, and newcomers still get in', async (
     return fetch(`${base}/api/send`, { method: 'POST', body: packet, headers: { origin: base, 'x-forwarded-for': who } }).then((r) => r.status);
   };
   const flood = [];
-  for (let i = 0; i < 20 * 12; i++) flood.push(await send(`198.51.100.${i % 20}`));
+  for (let i = 0; i < 20 * 12; i++) flood.push(await send(`198.51.${i % 20}.1`));
   assert.equal(flood.filter((x) => x === 202).length, 100);
-  assert.equal(await send('198.51.100.1'), 503);
+  assert.equal(await send('198.51.1.1'), 503);
   assert.equal(await send('203.0.113.9'), 202, 'a newcomer gets in');
   assert.equal(await send('203.0.113.9'), 202, 'twice');
   assert.equal(await send('203.0.113.9'), 503, 'but not three times');
   time += 3600_000;
   assert.equal(await send('203.0.113.9'), 202, 'and again an hour later');
-  for (let i = 0; s.waiting() < 500; i++) await send(`192.0.${i >> 8}.${i & 255}`);
+  for (let i = 0; s.waiting() < 250; i++) await send(`192.${i}.0.1`);
+  time += 3600_000;
+  assert.equal(await send('203.0.113.9'), 503, 'past 250, an hour is not enough for someone who sent today');
+  assert.equal(await send('203.0.113.10'), 202, 'a newcomer still gets in');
+  assert.equal(await send('203.0.113.10'), 202, 'with both halves of a two-person message');
+  assert.equal(await send('203.0.113.10'), 503);
+  for (let i = 0; s.waiting() < 500; i++) await send(`193.${i}.0.1`);
   assert.equal(await send('203.0.113.77'), 503);
   s.air(1);
   assert.equal(await send('203.0.113.77'), 202, 'being turned away from a full queue used nothing up');
@@ -102,17 +114,29 @@ test('downloads and requests are limited too', async (t) => {
 });
 
 test('bytes on their way out are capped for a network, an IPv6 /48 and the station, and given back', () => {
-  const hold = createHolds(10, 45);
+  const hold = createHolds(10, 100);
   const back = hold('1.1.1.1', 10);
   assert.equal(hold('1.1.1.1', 1), 'network');
   back();
   assert.equal(typeof hold('1.1.1.1', 10), 'function');
   for (const net of [1, 2, 3]) assert.equal(typeof hold(`2001:db8:0:${net}::1`, 10), 'function');
-  assert.equal(hold('2001:db9::1', 6), 'station');
-  assert.equal(typeof hold('2001:db8:0:4::1', 5), 'function');
+  assert.equal(hold('2001:db9::1', 71), 'network');
   const wide = createHolds(10, 1000);
   for (const net of [1, 2, 3, 4]) wide(`2001:db8:0:${net}::1`, 10);
   assert.equal(wide('2001:db8:0:5::1', 1), 'network');
+});
+
+test('a hundred networks holding all they can leave room for others to get broadcasts', () => {
+  const page = 535_000;
+  const fill = (hold, address, n) => { for (let more = true; more;) { more = false; for (let i = 0; i < n; i++) if (typeof hold(address(i), page) === 'function') more = true; } };
+  const hold = createHolds(20e6, 150e6);
+  fill(hold, (i) => `198.51.${i}.1`, 100);
+  assert.equal(hold('198.51.0.1', page), 'station');
+  assert.equal(typeof hold('203.0.113.9', page), 'function');
+  const block = createHolds(20e6, 150e6);
+  fill(block, (i) => `198.51.100.${i}`, 256);
+  assert.equal(typeof block('203.0.113.9', page), 'function', 'nor can one block of addresses');
+  assert.equal(typeof createHolds(20e6, 150e6, 20)('10.0.0.2', 100e6), 'function', 'an address that stands for many visitors may hold more');
 });
 
 // Windows takes a whole reply off our hands at once, read or not, so there's nothing left to count.
