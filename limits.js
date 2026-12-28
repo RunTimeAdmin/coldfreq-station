@@ -1,7 +1,10 @@
 // Limits per network, held in memory only. Nothing here is written to disk or logged.
 import { BlockList, isIP } from 'node:net';
 
-const WIDE_SHARE = 4; // a whole IPv6 /48 gets this many times one network's allowance
+// How many times one network's allowance a wider block gets, so renting a block of addresses doesn't count as many visitors.
+const BLOCK_V4 = 16; // a /24
+const BLOCKS_V6 = [4, 64]; // a /48 and a /32
+const FAIR = 1 / 4; // the part of the room left for replies that one network may hold
 const ENTRIES_MAX = 50_000; // per rule
 
 // Addresses of our own proxies, such as "10.0.0.1, 2001:db8::/32". A typo stops the station from starting.
@@ -33,26 +36,32 @@ export function visitorAddress(peer, forwarded, proxies) {
   return address;
 }
 
+// Each network an address belongs to, narrowest first, with its share of the allowance.
 // One home or server usually has a whole IPv6 /64, so that counts as one. Many can get a /48 for free.
 export function networksOf(address) {
-  if (isIP(address) !== 6) return [address];
+  if (isIP(address) === 4) return [[address, 1], [`${address.replace(/\.\d+$/, '')}.0/24`, BLOCK_V4]];
+  if (isIP(address) !== 6) return [[address, 1]];
   const [head, tail] = new URL(`http://[${address}]`).hostname.slice(1, -1).split('::').map((s) => (s ? s.split(':') : []));
   const groups = tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
-  return [`${groups.slice(0, 4).join(':')}::/64`, `${groups.slice(0, 3).join(':')}::/48`];
+  const block = (n) => `${groups.slice(0, n).join(':')}::/${n * 16}`;
+  return [[block(4), 1], [block(3), BLOCKS_V6[0]], [block(2), BLOCKS_V6[1]]];
 }
 
 // Counts the bytes of replies that are still being sent. A visitor who asks and never reads makes us keep them in memory.
 // hold() returns a function that gives the bytes back, or the reason it said no: 'network' or 'station'.
-export function createHolds(networkMax, stationMax) {
+// The fuller the station, the less each network may hold, so a few of them can't take all of it.
+// share is how many visitors one address stands for.
+export function createHolds(networkMax, stationMax, share = 1) {
   const held = new Map(); // network -> bytes
   let all = 0;
   return function hold(address, bytes) {
     const networks = networksOf(address);
-    if (networks.some((network, i) => (held.get(network) ?? 0) + bytes > networkMax * (i ? WIDE_SHARE : 1))) return 'network';
-    if (all + bytes > stationMax) return 'station';
+    const over = (max) => networks.some(([network, block]) => (held.get(network) ?? 0) + bytes > max * share * block);
+    if (over(networkMax)) return 'network';
+    if (all + bytes > stationMax || over((stationMax - all) * FAIR)) return 'station';
     const add = (n) => {
       all += n;
-      for (const network of networks) {
+      for (const [network] of networks) {
         const left = (held.get(network) ?? 0) + n;
         if (left) held.set(network, left);
         else held.delete(network);
@@ -80,8 +89,8 @@ export function createLimits(now = Date.now) {
     for (const { name, max, window, watch } of rules) {
       if (!counts.has(name)) counts.set(name, new Map());
       const fullAt = counts.get(name);
-      for (const [i, network] of networksOf(address).entries()) {
-        const at = Math.max(fullAt.get(network) ?? 0, time) + (cost * window) / (max * (i ? WIDE_SHARE : 1));
+      for (const [network, block] of networksOf(address)) {
+        const at = Math.max(fullAt.get(network) ?? 0, time) + (cost * window) / (max * block);
         if (!watch && at > time + window) return false; // a refused request uses nothing up
         updates.push([fullAt, network, Math.min(at, time + window)]);
       }
