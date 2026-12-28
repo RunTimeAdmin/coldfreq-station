@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -145,6 +147,30 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   const all = [];
   for (let i = 0; i < 12; i++) all.push(await post('/api/send', c.decoy()));
   assert.ok(all.includes(202) && all.at(-1) === 429);
+});
+
+test('another program writing to the database only delays a broadcast or a new key', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'station-')), 'station.db');
+  const s = createStation(path, () => false, 1);
+  const busy = async (work) => {
+    const other = spawn(process.execPath, ['-e', `
+      const db = new (require('node:sqlite').DatabaseSync)(process.argv[1]);
+      db.exec('BEGIN IMMEDIATE');
+      console.log('writing');
+      setTimeout(() => db.exec('COMMIT'), 500);`, path], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const done = once(other, 'exit');
+    await once(other.stdout, 'data');
+    work();
+    await done;
+  };
+  s.register(ann.publicKey);
+  s.send(c.seal(ann.publicKey, 'on time'));
+  await busy(() => s.air(1));
+  assert.deepEqual(read(s).map(texts), [['on time']]);
+  const bob = c.keysFromSeed(c.newSeed()).publicKey;
+  await busy(() => assert.equal(s.register(bob), 204)); // the list is full, so this reads before it writes
+  assert.deepEqual(new Uint8Array(s.keys()), bob);
+  s.close();
 });
 
 test('a full key list takes a new key in place of an old one, and a restore never pushes one out', () => {
