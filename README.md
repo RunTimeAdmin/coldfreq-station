@@ -12,7 +12,7 @@ So this one doesn't deliver anything. Every 30 seconds the station broadcasts fi
 
 You don't need an account, an email address, a phone number or a wallet.
 
-> **Status:** working prototype. Nobody outside the project has reviewed the security, so don't use it for anything that could hurt you if it leaked. [coldfreq.com](https://coldfreq.com) is in private testing.
+> **Status:** working prototype. Nobody outside the project has reviewed the security, so don't use it for anything that could hurt you if it leaked. It runs at [coldfreq.com](https://coldfreq.com), open to everyone.
 
 ## Try it
 
