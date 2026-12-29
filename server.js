@@ -20,6 +20,7 @@ const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven
 const KEYS_MAX = 20_000;
 const KEY_BLOCK = 1250;
 const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
+const RECENT = 10; // slots. Open pages ask for the newest one and new visitors for the last 10, so those replies are kept in memory.
 
 const MINUTE = 60_000;
 const REQUESTS = { name: 'request', max: 3000, window: 10 * MINUTE };
@@ -115,12 +116,29 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     return (blocks[i] = { body, tag: createHash('sha256').update(body).digest().subarray(0, 16) });
   };
 
+  // Every open page asks for the newest slot at the same moment. Each of these replies is built once and reused until the next slot airs.
+  // Only for the last few slots, or asking for every other one would fill the memory.
+  let newest = 0;
+  const recent = new Map(); // since -> reply
+  const buildFeed = (since) => {
+    const slots = new Map();
+    for (const { slot, packet } of q.feed.all(since, FEED_PAGE)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
+    return Buffer.concat([...slots].map(([slot, packets]) => packSlot(slot, packets)));
+  };
+  const recentFeed = (since) => {
+    if (since < newest - RECENT || since > newest) return null;
+    if (!recent.has(since)) recent.set(since, buildFeed(since));
+    return recent.get(since);
+  };
+
   return {
     close: () => db.close(),
     // PER_SLOT packets every slot, always. Picking at random hides the order messages arrived in.
     // Each place airs a decoy half the time even when messages wait. Otherwise anyone who kept the queue full
     // would know every packet that wasn't theirs was real. Making them first keeps the timing equal.
     air(slot) {
+      newest = slot;
+      recent.clear();
       if (q.onAir.get(slot)) return;
       const packets = Array.from({ length: PER_SLOT }, decoy);
       db.exec('BEGIN IMMEDIATE'); // waits its turn if roster.js is writing. A plain BEGIN that reads first fails instead.
@@ -194,14 +212,12 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       return n;
     },
     feedSize(since) {
+      const ready = recentFeed(since);
+      if (ready) return ready.length;
       const { slots, packets } = q.feedCount.get(since, FEED_PAGE);
       return slots * slotSize(0) + packets * PACKET_SIZE;
     },
-    feed(since) {
-      const slots = new Map();
-      for (const { slot, packet } of q.feed.all(since, FEED_PAGE)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
-      return Buffer.concat([...slots].map(([slot, packets]) => packSlot(slot, packets)));
-    },
+    feed: (since) => recentFeed(since) ?? buildFeed(since),
     keyBlock: (i) => blockAt(i)?.body,
     // 16 bytes for each block, which change when the block does.
     keyIndex: () => Buffer.concat(Array.from({ length: Math.ceil(listed.length / KEY_BLOCK) }, (_, i) => blockAt(i).tag)),

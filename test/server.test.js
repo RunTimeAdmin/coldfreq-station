@@ -44,6 +44,29 @@ test('the queue has a limit, resending does not use a second place, and old pack
   s.close();
 });
 
+test('recent broadcasts come from memory, and a new one shows up at once', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'station-')), 'station.db');
+  const s = createStation(path);
+  for (let slot = 1; slot <= 30; slot++) s.air(slot);
+  const slotsAfter = (since) => read(s, since).map((x) => x.slot);
+  assert.deepEqual(slotsAfter(29), [30]);
+  assert.equal(s.feed(29), s.feed(29)); // the same bytes, not a second copy
+  assert.notEqual(s.feed(19), s.feed(19)); // older ones aren't kept, or asking for each would fill the memory
+  assert.deepEqual(s.feed(19), s.feed(19));
+  for (const since of [0, 19, 20, 29, 30, 31]) assert.equal(s.feed(since).length, s.feedSize(since));
+  assert.deepEqual(slotsAfter(30), []);
+  const before = s.feed(29);
+  s.air(31);
+  assert.deepEqual(slotsAfter(30), [31]);
+  assert.deepEqual(slotsAfter(29), [30, 31]);
+  assert.deepEqual(s.feed(29).subarray(0, before.length), before);
+  s.close();
+  const again = createStation(path); // after a restart the slot on air is already in the database
+  again.air(31);
+  assert.deepEqual(read(again, 30).map((x) => x.slot), [31]);
+  again.close();
+});
+
 test('a lone message is as likely in any place, so the voice gives nothing away', () => {
   const s = createStation(':memory:');
   const real = Array(PER_SLOT).fill(0);
