@@ -64,7 +64,7 @@ export async function openPage(storage, answer) {
       reply = await answer({ ...request, path: '/api/keys' });
       if (reply.body) reply = { ...reply, body: createHash('sha256').update(reply.body).digest().subarray(0, 16) };
     }
-    return new Response(reply.body ?? null, { status: reply.status ?? 200, headers: { 'X-Station-Time': String(reply.time ?? Date.now()), 'X-ColdFreq-PoW-Bits': '0' } });
+    return new Response(reply.body ?? null, { status: reply.status ?? 200, headers: { 'X-Station-Time': String(reply.time ?? Date.now()), 'X-ColdFreq-PoW-Bits': '0', 'X-Station-Wait': String(reply.wait ?? 0) } });
   });
   await import(`../src/app.js?page=${++opened}`);
   globalThis.setInterval = realInterval;

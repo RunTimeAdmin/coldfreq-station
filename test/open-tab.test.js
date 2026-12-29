@@ -431,3 +431,30 @@ test('keys from invite links and sends are kept, and work for both halves and fo
   assert.equal(await saved('Cat'), hex(2));
   page.close();
 });
+
+test('a busy station says so before and after sending, in our words only', async () => {
+  const ann = c.keysFromSeed(c.newSeed()).publicKey;
+  let wait = 0;
+  const page = await openPage(new Map(), ({ path }) => {
+    if (path === '/api/keys') return { body: ann, wait };
+    if (path === '/api/send') return { status: 202, wait };
+    return path === '/api/broadcasts' ? { body: new Uint8Array(0), wait } : { status: 204, wait };
+  });
+  const shows = async (done) => { for (let i = 0; !done(); i++) { assert.ok(i < 200, 'took too long'); await pause(25); } };
+  const send = async () => {
+    page.$('to').value = c.callSign(ann);
+    page.$('text').value = 'hello';
+    await page.$('send').submit();
+    return page.$('send-note').textContent;
+  };
+  assert.equal(page.$('send-wait').hidden, true);
+  assert.match(await send(), /waiting for a slot\. This page/);
+  wait = 30;
+  await shows(() => !page.$('send-wait').hidden);
+  assert.match(page.$('send-wait').textContent, /about half an hour/);
+  assert.match(await send(), /could take about half an hour\./);
+  wait = 'constructor'; // a bad station can't put its own words on the page
+  await shows(() => page.$('send-wait').hidden);
+  assert.match(await send(), /waiting for a slot\. This page/);
+  page.close();
+});

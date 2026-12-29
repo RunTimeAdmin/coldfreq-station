@@ -28,6 +28,7 @@ const store = {
 };
 
 let clockSkew = 0;     // station time minus ours
+let wait = '';         // how long a freq sent now could take, if the station is busy
 let powBits = DEFAULT_POW_BITS;
 let last = 0;          // newest slot downloaded
 let me = null;         // { seed, publicKey, secretKey, sign }
@@ -54,6 +55,7 @@ const recent = new Map(); // slot -> { groups, mine, silent, raw }
 const unseen = new Set(); // ids of messages that came in and aren't on the page yet
 const sent = new Set();   // fingerprints of our own packets waiting to air
 
+const WAITS = new Map([['10', 'about 10 minutes'], ['30', 'about half an hour'], ['60', 'an hour or more']]);
 const now = () => (Date.now() + clockSkew) / 1000;
 const slotNow = () => Math.floor(now() / c.SLOT_SECONDS);
 const clockTime = (slot) => new Date(slot * c.SLOT_SECONDS * 1000).toISOString().slice(11, 19);
@@ -65,6 +67,7 @@ async function call(path, options) {
   const began = Date.now();
   const res = await fetch(STATION + path, { ...options, signal: AbortSignal.timeout(15_000) });
   const t = Number(res.headers.get('X-Station-Time'));
+  wait = WAITS.get(res.headers.get('X-Station-Wait')) ?? '';
   if (t > 1.7e12 && t < 4e12) clockSkew = t - (began + Date.now()) / 2; // 2023 to 2096. Anything else would break the page's clock.
   const pb = Number(res.headers.get('X-ColdFreq-PoW-Bits'));
   if (Number.isInteger(pb) && pb >= 0 && pb <= POW_BITS_MAX) powBits = pb;
@@ -212,6 +215,12 @@ function saveProgress() {
   try { store.set('checked', last); } catch { /* storage is full, so they get checked again */ }
 }
 
+function drawWait() {
+  const text = wait && `The station is busy. A freq sent now could take ${wait} to air. Some take longer, because they air in random order.`;
+  if ($('send-wait').textContent !== text) $('send-wait').textContent = text;
+  $('send-wait').hidden = !text;
+}
+
 async function update() {
   if (loading || performance.now() < retryAt) return;
   loading = true;
@@ -257,6 +266,7 @@ async function update() {
   // Drawing the inbox and saving it take longer when there's a new message. Do them once the requests are done and the next one has its time,
   // or a bad station could send one packet and tell from our next request whether it was ours.
   drawLog();
+  drawWait();
   drawInbox();
   if (found && me) found = !saveVault();
   saveProgress();
@@ -1040,6 +1050,7 @@ $('send').onsubmit = async (e) => {
   if (twoP && !to2) return note('send-note', 'Officer B needs a valid 20-character call sign.');
   if (!text) return note('send-note', 'Write something first.');
   if (left() < 0) return note('send-note', 'That message is too long.');
+  const waiting = () => (wait ? ` The station is busy, so it could take ${wait}.` : '');
   $('send-button').disabled = true;
   note('send-note', twoP ? 'Splitting key and locking two packets' : 'Locking your message');
   try {
@@ -1098,7 +1109,7 @@ $('send').onsubmit = async (e) => {
       if (!real) return note('send-note', "One of those call signs isn't on the station's list. Check them for typos, or ask that person to unlock ColdFreq or send you their full invite link.");
       keepKeys(new Map([[to, key], [to2, key2]]));
       clearText();
-      return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.`);
+      return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.${waiting()}`);
     }
     // Proofs use this device's clock. The station could set its own ahead and air the message days later.
     note('send-note', 'Solving anti-flood stamp and locking packet');
@@ -1116,7 +1127,7 @@ $('send').onsubmit = async (e) => {
     }
     keepKeys(new Map([[to, key]]));
     clearText();
-    note('send-note', `Your freq is locked${code ? ' with your proof' : ''} and waiting for a slot. This page will tell you when it airs.`);
+    note('send-note', `Your freq is locked${code ? ' with your proof' : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.`);
   } catch {
     note('send-note', "That didn't reach the station. Your message is still here, so try again.");
   } finally {

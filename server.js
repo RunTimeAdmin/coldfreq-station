@@ -21,6 +21,10 @@ const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven
 const KEYS_MAX = 20_000;
 const KEY_BLOCK = 1250;
 const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together.
+// [messages waiting, minutes]. What the page warns people about before they send. About five a minute air, in random order.
+// Only these rough steps, and only every WAIT_EVERY slots. An exact or live count would show how many packets in each slot were real.
+const WAITS = [[250, 60], [100, 30], [25, 10]];
+const WAIT_EVERY = 10;
 const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
 const RECENT = 10; // slots. Open pages ask for the newest one and new visitors for the last 10, so those replies are kept in memory.
 
@@ -137,6 +141,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
   // Every open page asks for the newest slot at the same moment. Each of these replies is built once and reused until the next slot airs.
   // Only for the last few slots, or asking for every other one would fill the memory.
   let newest = 0;
+  let wait = null;
   const recent = new Map(); // since -> reply
   const buildFeed = (since) => {
     const slots = new Map();
@@ -157,6 +162,10 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     air(slot) {
       newest = slot;
       recent.clear();
+      if (wait === null || slot % WAIT_EVERY === 0) {
+        const n = q.queued.get().n;
+        wait = WAITS.find(([least]) => n >= least)?.[1] ?? 0;
+      }
       if (q.onAir.get(slot)) return;
       const packets = Array.from({ length: PER_SLOT }, decoy);
       db.exec('BEGIN IMMEDIATE'); // waits its turn if roster.js is writing. A plain BEGIN that reads first fails instead.
@@ -177,6 +186,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       }
     },
     waiting: () => q.queued.get().n,
+    wait: () => wait ?? 0,
     send(packet) {
       const id = fingerprint(packet);
       if (q.seen.get(id)) return 409;
@@ -330,7 +340,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
   let warned = false;
   const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
     const reply = (status, body = '', type = 'text/plain', extra = {}) => {
-      res.writeHead(status, { ...HEADERS, ...extra, 'Content-Type': type, 'X-Station-Time': String(Date.now()), 'X-ColdFreq-PoW-Bits': String(powBits) });
+      res.writeHead(status, { ...HEADERS, ...extra, 'Content-Type': type, 'X-Station-Time': String(Date.now()), 'X-Station-Wait': String(station.wait()), 'X-ColdFreq-PoW-Bits': String(powBits) });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     try {

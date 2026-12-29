@@ -55,6 +55,8 @@ Erased message ids are kept for good, because someone who recorded a broadcast c
 
 Someone who floods the queue with their own packets can estimate how busy the station is, and guess a little better than chance which packets are real.
 
+The station also tells everyone when the wait is long, so people know before they send. While it does, listeners can tell that about half of the packets are real. It only gives a rough step (10, 30 or 60 minutes), checked every five minutes, because an exact count would show how many real packets aired in each slot.
+
 The station sees the internet address that sent a packet and when, and which address registered a key. It also knows which slots were filler. The app doesn't log any of this, but whoever runs the server could.
 
 Whoever has a stolen recovery key can also try guesses at your code words, using the proofs inside the packets it opens.
