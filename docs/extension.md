@@ -2,6 +2,8 @@
 
 The extension carries its own copy of the page, so the station only supplies data and can't swap in altered code.
 
+For coldfreq.com, install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/coldfreq/afjjdciciammnefpenoomhkgakecphob). To build it yourself, or for another station:
+
 ```
 npm run build:extension                                    # for http://localhost:5195
 STATION=https://station.example npm run build:extension    # for a hosted station (Git Bash or Linux)
@@ -15,6 +17,6 @@ The first two make `dist/extension`. In Chrome, Edge or Brave, open `chrome://ex
 - The website and the extension keep separate data. To move a call sign with its contacts and messages, save a backup file in one and restore it in the other. Save the file before you install, because the station's address opens the extension from then on. Don't keep using both, because they won't stay in step.
 - Removing the extension deletes everything it saved, so save a backup file first.
 - The station can still see addresses and times, drop or delay messages, and lie about which broadcasts exist. If it hides a name, someone who keeps trying again gives it a hint. Anyone who watches a full key list can see a dropped call sign come back, which shows its owner just unlocked. It can't read messages or swap someone's key.
-- You're trusting whoever publishes the extension, since an update could carry harmful code. It isn't in any store yet, so nothing signs it or updates it.
+- You're trusting whoever publishes the extension, since an update could carry harmful code. Chrome installs updates to the store version by itself. A copy you build yourself changes only when you rebuild it.
 - `extension/key.txt` holds the public key the Chrome Web Store gave ColdFreq, so your own builds get the same ID as the store's. The station only takes messages from the IDs in `EXTENSIONS` in `server.js`. If you publish your own, put your key and ID in those two places.
 - The store refuses a version it has seen before, so raise `version` in `package.json` for each upload.

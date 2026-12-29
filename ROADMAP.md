@@ -2,10 +2,6 @@
 
 What's being worked on for ColdFreq, in rough order. There are no dates, and the order can change.
 
-## In progress
-
-- **The browser extension in the Chrome Web Store.** It carries its own copy of the app, so a changed page on the server can't reach you. For now you can [build it yourself](docs/extension.md).
-
 ## Next: room for a crowd
 
 A broadcast station gets busier with every listener, because everyone downloads everything.
