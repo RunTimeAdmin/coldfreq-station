@@ -3,6 +3,7 @@
 // With --store it makes a zip for the Chrome Web Store in dist/ instead, for coldfreq.com unless STATION says otherwise.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
 import { zipFolder } from './zip.mjs';
 
 const store = process.argv.includes('--store');
@@ -19,6 +20,7 @@ rmSync(out(''), { recursive: true, force: true });
 mkdirSync(out(''), { recursive: true });
 for (const name of ['guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
 for (const name of ['background.js', 'takeover.js', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
+buildSync({ entryPoints: [fileURLToPath(at('src/watch.js'))], bundle: true, minify: true, format: 'iife', globalName: 'watch', target: 'es2022', outfile: fileURLToPath(out('watch.js')) });
 
 let page = readFileSync(at('public/index.html'), 'utf8');
 const swap = (from, to) => {
@@ -48,7 +50,7 @@ writeFileSync(out('manifest.json'), JSON.stringify({
   icons,
   action: { default_title: 'Open ColdFreq', default_icon: icons },
   background: { service_worker: 'background.js' },
-  permissions: ['declarativeNetRequestWithHostAccess'],
+  permissions: ['declarativeNetRequestWithHostAccess', 'alarms', 'storage'],
   host_permissions: pages,
   declarative_net_request: { rule_resources: [{ id: 'station', enabled: true, path: 'rules.json' }] },
   // Stops a site that opened this tab from swapping it for a fake later.

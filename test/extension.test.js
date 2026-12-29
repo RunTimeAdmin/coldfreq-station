@@ -42,17 +42,27 @@ test('a zip holds every file, unchanged, and comes out the same twice', () => {
 // Runs background.js with a stand-in for Chrome. Returns where each tab was sent.
 async function run(open, event, press) {
   const sent = {};
-  let updated, click;
+  let updated, click, alarm, tapped, checked;
   const on = { addListener() {} };
   const chrome = {
     runtime: { getURL: (p) => `chrome-extension://me/${p}`, getManifest: () => ({ host_permissions: ['https://station.example/*', 'http://station.example/*'] }), onMessage: on, getContexts: async () => press ?? [] },
     action: { onClicked: { addListener: (f) => { click = f; } } },
+    alarms: { onAlarm: { addListener: (f) => { alarm = f; } } },
     windows: { update: async (id, { focused }) => { sent.window = focused && id; } },
     tabs: { onUpdated: { addListener: (f) => { updated = f; } }, query: async () => open, update: (id, { url, active }) => { sent[id] = url ?? (active && 'front'); }, create: ({ url }) => { sent.created = url; } },
   };
-  vm.runInNewContext(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), { chrome, URL });
+  vm.runInNewContext(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), { chrome, URL, importScripts: (f) => assert.equal(f, 'watch.js'), watch: { check: (at) => { checked = at; } }, addEventListener: (_, f) => { tapped = f; } });
   await new Promise(setImmediate);
-  if (press) await click();
+  alarm();
+  assert.equal(checked, 'https://station.example');
+  if (press) {
+    await click();
+    const first = { ...sent };
+    let opening;
+    tapped({ notification: { close() {} }, waitUntil: (p) => { opening = p; } });
+    await opening;
+    assert.deepEqual(sent, first, 'clicking an alert does the same');
+  }
   if (event) updated(event.id, { status: event.status }, event);
   return sent;
 }

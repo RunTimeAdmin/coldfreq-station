@@ -312,6 +312,7 @@
       <div id="locked" hidden>
         <form id="unlock">
           <p>Your call sign is locked. New messages will open once you unlock it.</p>
+          <p id="away-locked" class="hint" hidden>Alerts are still on, so your key is in Chrome's memory. <button id="away-stop" type="button">Stop and forget the key</button></p>
           <label for="unlock-pass">Passphrase</label>
           <input id="unlock-pass" type="password" autocomplete="current-password" required>
           <button id="unlock-button" class="primary" type="submit">Unlock</button>
@@ -334,6 +335,7 @@
           <button id="invite-short" type="button">Copy short link</button>
           <button id="lock-now" type="button">Lock now</button>
           <button id="alerts" type="button" hidden>Alert me to freqs</button>
+          <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
           <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
           <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
