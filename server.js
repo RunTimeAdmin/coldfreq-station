@@ -52,6 +52,8 @@ const PUBLIC = new URL('./public/', import.meta.url);
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wav: 'audio/wav', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain', xml: 'application/xml' };
 const FILES = new Set(['index.html', 'guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html', 'robots.txt', 'sitemap.xml', 'share.png', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts/display.woff2', 'fonts/body.woff2', 'fonts/mono.woff2',
   ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'break', 'end', 'intro', 'preamble'].flatMap((n) => ['', 'robot/', 'chip/'].map((v) => `voice/${v}${n}.wav`))]);
+// Browsers may keep fonts and voice clips for a week, so give one a new name if it changes. Never let them keep pages or code: fixes have to reach everyone.
+const kept = (file) => (/^(fonts|voice)\//.test(file) ? { 'Cache-Control': 'max-age=604800' } : {});
 const NOT_FOUND = readFileSync(new URL('404.html', PUBLIC));
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -327,8 +329,8 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
   };
   let warned = false;
   const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
-    const reply = (status, body = '', type = 'text/plain') => {
-      res.writeHead(status, { ...HEADERS, 'Content-Type': type, 'X-Station-Time': String(Date.now()), 'X-ColdFreq-PoW-Bits': String(powBits) });
+    const reply = (status, body = '', type = 'text/plain', extra = {}) => {
+      res.writeHead(status, { ...HEADERS, ...extra, 'Content-Type': type, 'X-Station-Time': String(Date.now()), 'X-ColdFreq-PoW-Bits': String(powBits) });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     try {
@@ -342,7 +344,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       if (req.headers['sec-fetch-site'] === 'cross-site' && req.headers['sec-fetch-dest'] !== 'document') return reply(403);
       if (!take(who, [REQUESTS])) return reply(429);
       // body() makes the reply, and only runs once there's room for it.
-      const download = (bytes, body, type = 'application/octet-stream') => {
+      const download = (bytes, body, type = 'application/octet-stream', extra = {}) => {
         const release = hold(who, bytes);
         if (release === 'station') return reply(503);
         if (release === 'network') return reply(429);
@@ -350,7 +352,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         const done = () => { if (open.delete(done)) { clearTimeout(late); release(); } };
         const open = sending.get(req.socket).add(done);
         res.once('close', done);
-        return take(who, [DOWNLOADS], bytes) ? reply(200, body(), type) : reply(429);
+        return take(who, [DOWNLOADS], bytes) ? reply(200, body(), type, extra) : reply(429);
       };
       const host = `http://${req.headers.host}`;
       if (!URL.canParse(host) || !hosts.has(new URL(host).hostname)) return reply(421);
@@ -411,7 +413,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       if (!FILES.has(file)) return url.pathname.startsWith('/api/') ? reply(404) : reply(404, NOT_FOUND, TYPES.html);
       const path = new URL(file, PUBLIC);
-      download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), TYPES[file.split('.').pop()]);
+      download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), TYPES[file.split('.').pop()], kept(file));
     } catch (err) {
       console.error('request failed:', err.code ?? err.name); // never the address or the body
       if (!res.headersSent) reply(500);
