@@ -272,6 +272,19 @@ p { margin: 0 0 .9rem; max-width: 60ch; }
   cursor: pointer;
 }
 
+.vol-wrap select {
+  padding: .2rem .3rem;
+  border: 0;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.voice-note { flex-basis: 100%; margin: 0; }
+.voice-note:empty { display: none; }
+
 /* ---- Receiver Instrument Bezel ---- */
 .receiver {
   background: linear-gradient(180deg, #212832 0%, #171c23 100%);

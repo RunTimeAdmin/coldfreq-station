@@ -9,7 +9,7 @@ import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoP
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
 import { BACKUP_MAX, makeBackup, openBackup } from './backup.js';
-import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVolume, startRadio, stopRadio } from './audio.js';
+import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVoice, setVolume, startRadio, stopRadio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const STATION = document.documentElement.dataset.station ?? ''; // set in the extension, which isn't served by the station
@@ -1255,6 +1255,32 @@ function setLiveUI(on) {
 if ($('vol')) {
   setVolume($('vol').value);
   $('vol').oninput = () => setVolume($('vol').value);
+}
+
+if ($('voice')) {
+  let using = $('voice').value;
+  const saved = store.get('voice');
+  if (['robot', 'chip'].includes(saved)) {
+    $('voice').value = using = saved;
+    setVoice(saved);
+  }
+  $('voice').onchange = async () => {
+    const pick = $('voice').value;
+    note('voice-note', '');
+    try {
+      await setVoice(pick);
+    } catch {
+      if ($('voice').value !== pick) return;
+      $('voice').value = using;
+      setVoice(using).catch(() => {});
+      return note('voice-note', "That voice didn't load. Check your connection and pick it again.");
+    }
+    if ($('voice').value !== pick) return;
+    using = pick;
+    try { store.set('voice', pick); } catch { /* storage is full or off, so it lasts until the page closes */ }
+    soundSlot = 0; // read the rest of this broadcast in the new voice
+    sound();
+  };
 }
 
 // ---- start

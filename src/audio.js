@@ -7,27 +7,45 @@ export const digitTime = (i) => DIGITS_START + i * 0.7 + Math.floor(i / 5) * 0.5
 // The station's own call: a slow tune played twice before each reading. [note in Hz, start, length]
 const CALL = [[587.3, 0, .34], [698.5, .38, .34], [659.3, .76, .34], [440, 1.14, .7]];
 
-let ctx, out, voice, clips, analyser, waveBuf;
+let ctx, out, voice, analyser, waveBuf;
+const banks = {};   // clips by voice, downloaded when first needed
+let reader = '';    // folder of the voice in use, where the first one has none
+let asked = reader;
 let volume = 0.9;
 let radioGen = 0;
 let queued = []; // everything playing or waiting to play
 let tellState = () => {};
 
+// iPhones mute web sound in silent mode unless the page says it's for listening. Only Safari has this setting.
+const session = (type) => { if (globalThis.navigator?.audioSession) navigator.audioSession.type = type; };
+
+async function loadVoice(c, name) {
+  const names = [...'0123456789', 'break', 'end', 'intro', 'preamble'];
+  banks[name] ??= Object.fromEntries(await Promise.all(names.map(async (n) => {
+    const res = await fetch(`/voice/${name && `${name}/`}${n}.wav`);
+    if (!res.ok) throw new Error('voice missing');
+    return [n, await c.decodeAudioData(await res.arrayBuffer())];
+  })));
+}
+
+// The old voice carries on until the new one has loaded.
+export async function setVoice(name) {
+  asked = name;
+  if (ctx) await loadVoice(ctx, name);
+  if (asked === name) reader = name;
+}
+
 export async function startRadio() {
   const gen = ++radioGen;
+  session('playback');
   if (!ctx) {
     const c = new AudioContext();
-    const names = [...'0123456789', 'break', 'end', 'intro', 'preamble'];
-    const loaded = clips ?? Object.fromEntries(await Promise.all(names.map(async (n) => {
-      const res = await fetch(`/voice/${n}.wav`);
-      if (!res.ok) throw new Error('voice missing');
-      return [n, await c.decodeAudioData(await res.arrayBuffer())];
-    })));
+    c.resume().catch(() => {}); // now, not after the clips load: iPhones only start sound during the tap
+    for (let name; name !== reader;) await loadVoice(c, name = reader); // again if another was picked meanwhile
     if (gen !== radioGen) {
       c.close().catch(() => {});
       return false;
     }
-    clips = loaded;
     ctx = c;
     ctx.onstatechange = () => { if (ctx === c) tellState(c.state === 'running'); };
     out = ctx.createGain();
@@ -81,6 +99,7 @@ export function readWave() {
 
 export function stopRadio() {
   radioGen++;
+  session('auto');
   if (!ctx) return;
   const old = ctx;
   ctx = null;
@@ -98,7 +117,7 @@ export function playSlot(groups, elapsed, intro) {
   const base = ctx.currentTime - elapsed;
   const say = (name, at) => {
     if (at < elapsed) return;
-    const src = new AudioBufferSourceNode(ctx, { buffer: clips[name] });
+    const src = new AudioBufferSourceNode(ctx, { buffer: banks[reader][name] });
     src.connect(voice);
     src.start(base + at);
     queued.push(src);
