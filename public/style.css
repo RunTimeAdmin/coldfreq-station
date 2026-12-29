@@ -936,6 +936,7 @@ button.rocker:hover { border-color: var(--amber); }
   color: var(--amber);
   margin: 0 0 .45rem;
 }
+#sign-title { scroll-margin-top: 7.5rem; } /* clear of the bar at the top */
 #sign-title:focus, #lock-words:focus { outline: 2px solid transparent; }
 #lock-words {
   font-size: 1.25rem;

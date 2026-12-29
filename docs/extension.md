@@ -12,7 +12,7 @@ npm run build:store                                        # a zip for the Chrom
 
 The first two make `dist/extension`. In Chrome, Edge or Brave, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick that folder. Firefox isn't supported.
 
-- The toolbar button opens the extension's page. Opening the station's address or an invite link opens it too, without asking the station for a page. To see the website itself on this PC, use `http://127.0.0.1:5195`.
+- The toolbar button opens the extension's page, or goes back to it if it's already open. Opening the station's address or an invite link opens it too, without asking the station for a page. To see the website itself on this PC, use `http://127.0.0.1:5195`.
 - It can only reach the station it was built for. It asks for one permission, `declarativeNetRequestWithHostAccess`, plus access to the station's address, to stop the station's own page and open its copy. The browser may show a "blocked" page for a moment first.
 - The website and the extension keep separate data. To move a call sign with its contacts and messages, save a backup file in one and restore it in the other. Save the file before you install, because the station's address opens the extension from then on. Don't keep using both, because they won't stay in step.
 - Removing the extension deletes everything it saved, so save a backup file first.

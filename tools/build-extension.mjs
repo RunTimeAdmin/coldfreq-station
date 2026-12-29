@@ -41,7 +41,7 @@ writeFileSync(out('manifest.json'), JSON.stringify({
   name: 'ColdFreq',
   version,
   description: 'Send locked messages over a numbers station. Everyone gets every broadcast, and only the right key opens one.',
-  minimum_chrome_version: '110',
+  minimum_chrome_version: '116', // getContexts
   // Fixes the extension's ID, which server.js has to know. This is the public key the Chrome Web Store gave ColdFreq.
   // The store adds it by itself, so a store build has none.
   ...(!store && { key: readFileSync(at('extension/key.txt'), 'utf8').trim() }),

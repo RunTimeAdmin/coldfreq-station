@@ -8,7 +8,13 @@ function takeOver(tabId, hash) {
   chrome.tabs.update(tabId, { url: url.href });
 }
 
-chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: page }));
+// Go back to the page if it's open, since call signs only work in one tab at a time.
+chrome.action.onClicked.addListener(async () => {
+  const open = (await chrome.runtime.getContexts({ contextTypes: ['TAB'] })).find(({ documentUrl }) => documentUrl?.split('#')[0] === page);
+  if (!open) return chrome.tabs.create({ url: page });
+  await chrome.tabs.update(open.tabId, { active: true });
+  await chrome.windows.update(open.windowId, { focused: true });
+});
 
 // rules.json stops the station's page before it's requested, so the station can't redirect anyone elsewhere.
 // This also runs when the station is down. Chrome only tells us the address of tabs on the station.
