@@ -204,7 +204,7 @@ async function openPackets(packets) {
 // Returns whether the packet was for us.
 function receive(slot, packet, got) {
   const id = hex(c.fingerprint(packet));
-  if (sent.delete(id)) note('send-note', `Your message went out at ${clockTime(slot)} UTC.`);
+  if (sent.delete(id)) note('send-note', `Your freq went out at ${clockTime(slot)} UTC.`);
   const mine = Boolean(got);
   // Looked up for every packet, so a long list takes the same time whether or not this one is ours.
   if (erasedFrom !== erased) { erasedFrom = erased; erasedIds = new Set(erased.map((m) => m.id)); }
@@ -442,7 +442,7 @@ function restoreInboxTyping(saved) {
 
 const canAlert = typeof Notification !== 'undefined';
 const alertsOn = () => canAlert && store.get('alerts') === true && Notification.permission === 'granted';
-const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to messages'; };
+const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to freqs'; };
 
 // Never give this an icon, image or sound. The browser would fetch it as a message opens, which tells the station which broadcast was ours.
 function showAlert(body) {
@@ -453,7 +453,7 @@ function showAlert(body) {
 // Says that something came, and nothing about what or who. It can show on a locked screen.
 function alertAway() {
   if (!alertsOn() || (!document.hidden && document.hasFocus())) return;
-  try { showAlert('A message arrived. Open the ColdFreq tab to read it.'); } catch { /* the browser changed its mind, and the message is on the page anyway */ }
+  try { showAlert("You've got a freq. Open the ColdFreq tab to read it."); } catch { /* the browser changed its mind, and the message is on the page anyway */ }
 }
 
 $('alerts').onclick = async () => {
@@ -1096,7 +1096,7 @@ $('send').onsubmit = async (e) => {
     }
     keepKeys(new Map([[to, key]]));
     clearText();
-    note('send-note', `Locked${code ? ' with your proof' : ''} and waiting for a slot. This page will tell you when it airs.`);
+    note('send-note', `Your freq is locked${code ? ' with your proof' : ''} and waiting for a slot. This page will tell you when it airs.`);
   } catch {
     note('send-note', "That didn't reach the station. Your message is still here, so try again.");
   } finally {

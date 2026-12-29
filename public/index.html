@@ -332,7 +332,7 @@
           <button id="invite" type="button">Copy invite link</button>
           <button id="invite-short" type="button">Copy short link</button>
           <button id="lock-now" type="button">Lock now</button>
-          <button id="alerts" type="button" hidden>Alert me to messages</button>
+          <button id="alerts" type="button" hidden>Alert me to freqs</button>
           <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
           <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
@@ -361,6 +361,7 @@
         <h2 id="send-title">Transmit</h2>
         <span class="badge mono">MAX 1,000 BYTES</span>
       </div>
+      <p class="hint">A freq (say <em>freek</em>) is a message sent on ColdFreq.</p>
       <form id="save-contact"></form>
       <div id="contacts-box" hidden>
         <h3 id="contacts-title">Contacts</h3>
@@ -403,7 +404,7 @@
         <label for="text">Message</label>
         <textarea id="text" rows="4" placeholder="Locked in your browser with X-Wing before leaving..." required></textarea>
         <div class="row spread">
-          <button id="send-button" class="primary" type="submit">Put it on air</button>
+          <button id="send-button" class="primary" type="submit">Send a freq</button>
           <span id="count" class="mono count">1000 left</span>
         </div>
       </form>
