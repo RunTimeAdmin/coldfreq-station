@@ -11,10 +11,19 @@ function takeOver(tabId, hash) {
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: page }));
 
 // rules.json stops the station's page before it's requested, so the station can't redirect anyone elsewhere.
-// This also runs when the station is down.
-chrome.webRequest.onErrorOccurred.addListener(({ tabId, url, documentLifecycle }) => {
-  if (tabId >= 0 && documentLifecycle !== 'prerender') takeOver(tabId, new URL(url).hash);
-}, { urls: station, types: ['main_frame'] });
+// This also runs when the station is down. Chrome only tells us the address of tabs on the station.
+const ours = (url) => station.some((pattern) => url?.startsWith(pattern.slice(0, -1)));
+// Chrome's own "blocked" page is titled with the address. The website isn't.
+const blocked = ({ url, title }) => ours(url) && title === new URL(url).hostname;
+chrome.tabs.onUpdated.addListener((tabId, { status }, tab) => {
+  if ((status === 'loading' && ours(tab.url)) || (status === 'complete' && blocked(tab))) takeOver(tabId, new URL(tab.url).hash);
+});
+
+// A tab can be stopped before this file has started, just after installing or opening the browser.
+// A tab already using the website is left alone, since a message may be half written there.
+chrome.tabs.query({ url: station }).then((tabs) => {
+  for (const tab of tabs) if (blocked(tab)) takeOver(tab.id, new URL(tab.url).hash);
+});
 
 // Backup from takeover.js, for a page that loaded before the rule was ready.
 chrome.runtime.onMessage.addListener((hash, { tab }) => takeOver(tab.id, String(hash)));

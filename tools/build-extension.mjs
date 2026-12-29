@@ -1,19 +1,24 @@
 // Builds the browser extension into dist/extension. It carries the whole app, so the station only supplies data.
 // STATION=https://station.example node tools/build-extension.mjs
+// With --store it makes a zip for the Chrome Web Store in dist/ instead, for coldfreq.com unless STATION says otherwise.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { zipFolder } from './zip.mjs';
 
-const station = new URL(process.env.STATION ?? 'http://localhost:5195');
-if (station.protocol !== 'https:' && station.hostname !== 'localhost') throw new Error('STATION must be an https address');
+const store = process.argv.includes('--store');
+const station = new URL(process.env.STATION ?? (store ? 'https://coldfreq.com' : 'http://localhost:5195'));
+if (station.protocol !== 'https:' && (store || station.hostname !== 'localhost')) throw new Error('STATION must be an https address');
 // Links may use plain http even when the station doesn't.
 const pages = [...new Set([station.origin, `http://${station.host}`])].map((origin) => `${origin}/*`);
 const at = (path) => new URL(`../${path}`, import.meta.url);
-const out = (path) => at(`dist/extension/${path}`);
+const folder = store ? 'dist/store' : 'dist/extension';
+const out = (path) => at(`${folder}/${path}`);
 const { version } = JSON.parse(readFileSync(at('package.json')));
 
 rmSync(out(''), { recursive: true, force: true });
 mkdirSync(out(''), { recursive: true });
 for (const name of ['guide.html', 'privacy.html', 'terms.html', 'contact.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
-for (const name of ['background.js', 'takeover.js', 'icon.png']) cpSync(at(`extension/${name}`), out(name));
+for (const name of ['background.js', 'takeover.js', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
 
 let page = readFileSync(at('public/index.html'), 'utf8');
 const swap = (from, to) => {
@@ -30,19 +35,20 @@ writeFileSync(out('rules.json'), JSON.stringify(pages.map((address, i) => ({
   id: i + 1, action: { type: 'block' }, condition: { urlFilter: `|${address}`, resourceTypes: ['main_frame'] },
 }))));
 
+const icons = { 16: 'icon-16.png', 32: 'icon-32.png', 48: 'icon-48.png', 128: 'icon-128.png' };
 writeFileSync(out('manifest.json'), JSON.stringify({
   manifest_version: 3,
   name: 'ColdFreq',
   version,
-  description: 'Post-quantum HF numbers station. A voice reads numbers all day; only the matching key can open each broadcast.',
+  description: 'Send locked messages over a numbers station. Everyone gets every broadcast, and only the right key opens one.',
   minimum_chrome_version: '110',
   // Fixes the extension's ID, which server.js has to know. The private half was never saved.
-  // A store gives its own key: put that here and its ID in EXTENSIONS.
-  key: readFileSync(at('extension/key.txt'), 'utf8').trim(),
-  icons: { 128: 'icon.png' },
-  action: { default_title: 'Open ColdFreq' },
+  // The store gives its own, so a store build has none. Put the store's here and its ID in EXTENSIONS.
+  ...(!store && { key: readFileSync(at('extension/key.txt'), 'utf8').trim() }),
+  icons,
+  action: { default_title: 'Open ColdFreq', default_icon: icons },
   background: { service_worker: 'background.js' },
-  permissions: ['declarativeNetRequestWithHostAccess', 'webRequest'],
+  permissions: ['declarativeNetRequestWithHostAccess'],
   host_permissions: pages,
   declarative_net_request: { rule_resources: [{ id: 'station', enabled: true, path: 'rules.json' }] },
   // Stops a site that opened this tab from swapping it for a fake later.
@@ -52,4 +58,6 @@ writeFileSync(out('manifest.json'), JSON.stringify({
     extension_pages: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' ${station.origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   },
 }, null, 2));
-console.log(`Extension ${version} for ${station.origin} is in dist/extension`);
+const zip = `dist/coldfreq-${version}.zip`;
+if (store) writeFileSync(at(zip), zipFolder(fileURLToPath(out(''))));
+console.log(`Extension ${version} for ${station.origin} is in ${store ? zip : folder}`);
