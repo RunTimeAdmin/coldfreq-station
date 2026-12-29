@@ -97,6 +97,15 @@
           <span class="mono">GAIN</span>
           <input id="vol" type="range" min="0" max="1" step="0.05" value="0.9" aria-label="Receiver volume">
         </label>
+        <label class="vol-wrap" for="voice">
+          <span class="mono">VOICE</span>
+          <select id="voice">
+            <option value="">Operator</option>
+            <option value="robot">Robot</option>
+            <option value="chip">Speech chip</option>
+          </select>
+        </label>
+        <p id="voice-note" class="voice-note" role="status"></p>
       </div>
     </div>
 
