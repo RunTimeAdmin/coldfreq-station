@@ -12,7 +12,6 @@ A broadcast station gets busier with every listener, because everyone downloads 
 
 - **More airtime when it's busy.** Messages wait for a place in a slot, and a long queue means a long wait. More packets per slot would shorten it, but every listener downloads and checks each one, so the right number needs testing.
 - **A warning about the wait.** Tell you before you send when the queue is long.
-- **Lighter visits.** Let browsers keep the fonts and sounds instead of fetching them each time.
 
 ## Later
 
