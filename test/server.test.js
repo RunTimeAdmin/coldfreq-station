@@ -131,6 +131,11 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   }
   assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Disallow: \/api\//);
   assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
+  const map = await fetch(`${base}/sitemap.xml`);
+  assert.equal(map.headers.get('content-type'), 'application/xml');
+  const listed = [...(await map.text()).matchAll(/<loc>https:\/\/[^/]+(\/.*?)<\/loc>/g)].map(([, path]) => path);
+  assert.equal(listed.length, 5);
+  for (const path of listed) assert.equal((await fetch(base + path)).status, 200, path);
   const lost = await fetch(`${base}/nothing-here`);
   assert.deepEqual([lost.status, lost.headers.get('content-type')], [404, 'text/html; charset=utf-8']);
   assert.match(await lost.text(), /Back to the station/);
