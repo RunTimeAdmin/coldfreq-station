@@ -43,7 +43,7 @@ const REGISTER = [{ name: 'key', max: 5, window: 10 * MINUTE }, { name: 'key-day
 const LOCAL = ['localhost', '127.0.0.1'];
 export const parseHosts = (text = '') => new Set([...LOCAL, ...text.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)]);
 // Our browser extension, by ID. A web page can't fake this Origin.
-const EXTENSIONS = new Set(['chrome-extension://cdjbkajnfkfgapfjamjjkfeedcbcodeb']);
+const EXTENSIONS = new Set(['chrome-extension://afjjdciciammnefpenoomhkgakecphob']);
 
 const PUBLIC = new URL('./public/', import.meta.url);
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wav: 'audio/wav', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain', xml: 'application/xml' };

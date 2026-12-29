@@ -16,5 +16,5 @@ The first two make `dist/extension`. In Chrome, Edge or Brave, open `chrome://ex
 - Removing the extension deletes everything it saved, so save a backup file first.
 - The station can still see addresses and times, drop or delay messages, and lie about which broadcasts exist. If it hides a name, someone who keeps trying again gives it a hint. Anyone who watches a full key list can see a dropped call sign come back, which shows its owner just unlocked. It can't read messages or swap someone's key.
 - You're trusting whoever publishes the extension, since an update could carry harmful code. It isn't in any store yet, so nothing signs it or updates it.
-- The store gives the extension its own ID, so the zip has no key in it. Until that ID is in `EXTENSIONS` in `server.js`, the station refuses to take anything from the store's copy. Put the store's public key in `extension/key.txt` at the same time, so your own builds get the same ID.
+- `extension/key.txt` holds the public key the Chrome Web Store gave ColdFreq, so your own builds get the same ID as the store's. The station only takes messages from the IDs in `EXTENSIONS` in `server.js`. If you publish your own, put your key and ID in those two places.
 - The store refuses a version it has seen before, so raise `version` in `package.json` for each upload.

@@ -115,7 +115,7 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   assert.equal(await post('/api/send', c.decoy(), 'https://evil.example'), 403);
   assert.equal(await post('/api/send', c.decoy(), null), 403);
   assert.equal(await post('/api/send', c.decoy(), `chrome-extension://${'a'.repeat(32)}`), 403, 'only our own extension');
-  assert.equal(await post('/api/send', new Uint8Array(10), 'chrome-extension://cdjbkajnfkfgapfjamjjkfeedcbcodeb'), 400, 'ours gets past the origin check');
+  assert.equal(await post('/api/send', new Uint8Array(10), 'chrome-extension://afjjdciciammnefpenoomhkgakecphob'), 400, 'ours gets past the origin check');
   assert.equal(await post('/api/send', new Uint8Array(10)), 400);
   assert.equal(await post('/api/keys', new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
   assert.equal(await post('/api/keys', ann.publicKey), 204);
