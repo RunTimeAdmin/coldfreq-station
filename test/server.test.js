@@ -154,6 +154,7 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   }
   assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Disallow: \/api\//);
   assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
+  for (const voice of ['', 'robot/', 'chip/']) for (const clip of [...'0123456789', 'break', 'end', 'intro', 'preamble']) assert.equal((await fetch(`${base}/voice/${voice}${clip}.wav`)).headers.get('content-type'), 'audio/wav', voice + clip);
   const map = await fetch(`${base}/sitemap.xml`);
   assert.equal(map.headers.get('content-type'), 'application/xml');
   const listed = [...(await map.text()).matchAll(/<loc>https:\/\/[^/]+(\/.*?)<\/loc>/g)].map(([, path]) => path);

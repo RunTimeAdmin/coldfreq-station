@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startRadio, stopRadio } from '../src/audio.js';
+import { setVoice, startRadio, stopRadio } from '../src/audio.js';
 
 // An iPhone only lets a page start sound while a tap is being handled, and silent mode mutes it unless the page asks for playback.
 test('sound starts from the tap itself, and plays in silent mode', async () => {
@@ -27,6 +27,13 @@ test('sound starts from the tap itself, and plays in silent mode', async () => {
   tapping = false;
   assert.equal(await Promise.race([started, new Promise((r) => setTimeout(r, 500, 'still silent'))]), true);
   assert.equal(audioSession.type, 'playback');
+  const fetched = [];
+  const get = globalThis.fetch;
+  globalThis.fetch = (url) => { fetched.push(url); return get(url); };
+  await setVoice('chip');
+  assert.ok(fetched.length === 14 && fetched.every((url) => url.startsWith('/voice/chip/')), 'only the new voice');
+  await setVoice('');
+  assert.equal(fetched.length, 14, 'a voice already downloaded is kept');
   stopRadio();
   assert.equal(audioSession.type, 'auto', 'other apps get their sound back');
 });

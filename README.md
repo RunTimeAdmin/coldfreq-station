@@ -97,6 +97,6 @@ The station is Node and SQLite, and the page is plain JavaScript. The encryption
 
 ## Credits and licence
 
-The voice was recorded with [Kokoro-82M](https://github.com/hexgrad/kokoro) (Apache-2.0). The fonts are League Gothic, Public Sans and B612 Mono, under the SIL Open Font License.
+The Operator and Robot voices were recorded with [Kokoro-82M](https://github.com/hexgrad/kokoro) (Apache-2.0). The Speech chip voice is made by `tools/make-chip-voice.py`, in the style of 1980s speech chips. The fonts are League Gothic, Public Sans and B612 Mono, under the SIL Open Font License.
 
 Copyright (C) 2026 RunTimeAdmin. ColdFreq is free software under the [GNU AGPL, version 3](LICENSE). You can use, change and share it. If you run a changed version for other people, you have to offer them its source code. The fonts keep their own licences, in `public/fonts`.

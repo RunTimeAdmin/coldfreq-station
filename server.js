@@ -51,7 +51,7 @@ const EXTENSIONS = new Set(['chrome-extension://afjjdciciammnefpenoomhkgakecphob
 const PUBLIC = new URL('./public/', import.meta.url);
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wav: 'audio/wav', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain', xml: 'application/xml' };
 const FILES = new Set(['index.html', 'guide.html', 'privacy.html', 'terms.html', 'contact.html', 'robots.txt', 'sitemap.xml', 'share.png', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts/display.woff2', 'fonts/body.woff2', 'fonts/mono.woff2',
-  ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'break', 'end', 'intro', 'preamble'].map((n) => `voice/${n}.wav`)]);
+  ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'break', 'end', 'intro', 'preamble'].flatMap((n) => ['', 'robot/', 'chip/'].map((v) => `voice/${v}${n}.wav`))]);
 const NOT_FOUND = readFileSync(new URL('404.html', PUBLIC));
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
