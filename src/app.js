@@ -1,6 +1,7 @@
 import * as c from './crypto.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
-import { readFeed } from './feed.js';
+import { FEED_MAX, readBytes, readFeed } from './feed.js';
+import { UNLOCKED, startWatch, stopWatch, watching } from './watch.js';
 import { moveFocus } from './focus.js';
 import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
@@ -16,7 +17,6 @@ const STATION = document.documentElement.dataset.station ?? ''; // set in the ex
 const KEEP = (24 * 3600) / c.SLOT_SECONDS;
 const LOG_ROWS = 10;
 const INTRO_EVERY = 10; // slots
-const FEED_MAX = 3e6;     // bytes. Enough headroom for 100 slots at 10 x 2,138-byte packets.
 const KEY_BLOCK_BYTES = 2e6;
 const KEY_BLOCKS_MAX = 40;
 const CLOCK_SLACK = 5 * 60_000;
@@ -69,23 +69,6 @@ async function call(path, options) {
   const pb = Number(res.headers.get('X-ColdFreq-PoW-Bits'));
   if (Number.isInteger(pb) && pb >= 0 && pb <= POW_BITS_MAX) powBits = pb;
   return res;
-}
-
-// Reads a reply, giving up if it's bigger than it should be.
-async function readBytes(res, max) {
-  const parts = [];
-  let size = 0;
-  for (const reader = res.body.getReader(); ;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) { reader.cancel(); throw new Error('too big'); }
-    parts.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) { all.set(part, at); at += part.length; }
-  return all;
 }
 
 const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts });
@@ -277,6 +260,7 @@ async function update() {
   drawInbox();
   if (found && me) found = !saveVault();
   saveProgress();
+  handOver();
   loading = false;
   if (justLocked) $('locked').scrollIntoView({ block: 'center' }); // after the daily lock and exercise, which push it down
   justLocked = false;
@@ -442,7 +426,33 @@ function restoreInboxTyping(saved) {
 
 const canAlert = typeof Notification !== 'undefined';
 const alertsOn = () => canAlert && store.get('alerts') === true && Notification.permission === 'granted';
-const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to freqs'; };
+const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to freqs'; drawAway(); };
+
+// The extension can keep checking after its page closes. That means leaving the key in Chrome's memory, so it's off unless asked for.
+const canWatch = Boolean(STATION && globalThis.chrome?.storage?.session);
+const awayOn = () => canWatch && alertsOn() && store.get('away') === true;
+const drawAway = () => { $('away').hidden = !canWatch || !alertsOn(); $('away').textContent = awayOn() ? 'Stop alerts when the tab closes' : 'Keep alerts on with the tab closed'; };
+let handed = 0; // where the background check would start from
+function handOver() {
+  if (!awayOn() || !me || rescan !== null || unsure || !last || handed === last) return;
+  handed = last;
+  startWatch(me.secretKey, last).catch(() => { handed = 0; });
+}
+
+$('away').onclick = async () => {
+  if (awayOn()) {
+    store.drop('away');
+    await stopWatch();
+    drawAway();
+    return note('sign-note', 'Alerts now stop when you close this tab.');
+  }
+  store.set('away', true);
+  handed = 0;
+  handOver();
+  drawAway();
+  note('sign-note', "You'll get alerts with this tab closed, as long as Chrome is running. Your key stays in Chrome's memory until you press Lock now or quit Chrome. After that, alerts wait until you unlock ColdFreq again.");
+};
+$('away-stop').onclick = async () => { await stopWatch(); $('away-locked').hidden = true; };
 
 // Never give this an icon, image or sound. The browser would fetch it as a message opens, which tells the station which broadcast was ours.
 function showAlert(body) {
@@ -459,6 +469,8 @@ function alertAway() {
 $('alerts').onclick = async () => {
   if (alertsOn()) {
     store.drop('alerts');
+    store.drop('away');
+    if (canWatch) await stopWatch();
     drawAlerts();
     return note('sign-note', 'Alerts are off.');
   }
@@ -599,6 +611,8 @@ function useSeed(seed) {
   const keys = c.keysFromSeed(seed);
   me = { seed, ...keys, sign: c.callSign(keys.publicKey) };
   setWorkerKey(me.secretKey);
+  handed = 0;
+  navigator.locks?.request(UNLOCKED, () => new Promise(() => {})); // the background check leaves alerts to us while we hold this
   show('has-sign');
   $('self').hidden = false;
   if ($('self2')) $('self2').hidden = false;
@@ -812,6 +826,12 @@ function dropKeys() {
   stopWorkers();
 }
 
+// The background check has a copy of the key too.
+function forgetAndReload() {
+  if (canWatch) stopWatch().finally(() => location.reload());
+  else location.reload();
+}
+
 // Reloading is what clears the messages, contacts and drafts from the page. A scan that gets cut short starts over after the next unlock.
 $('lock-now').onclick = () => {
   if (found && !loading && !confirm("This browser is out of space, so your newest messages aren't saved. Lock anyway? They come back when you unlock only if they aired in the last 24 hours and there's space by then.")) return;
@@ -819,7 +839,7 @@ $('lock-now').onclick = () => {
   for (const form of document.querySelectorAll('form')) form.reset(); // some browsers fill these in again after a reload
   history.scrollRestoration = 'manual';
   history.replaceState({ locked: true }, ''); // so the page comes back at the unlock box, see begin()
-  location.reload();
+  forgetAndReload();
 };
 
 let burned = false;
@@ -827,8 +847,8 @@ const burn = () => {
   if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but only a backup file brings back the contacts.")) return;
   dropKeys();
   burned = true; // an unlock still running must not save anything again either
-  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts']) store.drop(k);
-  location.reload();
+  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts', 'away']) store.drop(k);
+  forgetAndReload();
 };
 $('burn').onclick = $('burn-locked').onclick = burn;
 
@@ -1335,6 +1355,7 @@ function begin() {
   const plain = readRecoveryKey(store.get('seed') ?? '')?.seed;
   if (store.get('vault')) {
     show('locked');
+    if (canWatch) watching().then((on) => { $('away-locked').hidden = !on; });
     if (history.state?.locked) {
       history.replaceState(null, '');
       justLocked = true;

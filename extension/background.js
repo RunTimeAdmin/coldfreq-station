@@ -9,11 +9,20 @@ function takeOver(tabId, hash) {
 }
 
 // Go back to the page if it's open, since call signs only work in one tab at a time.
-chrome.action.onClicked.addListener(async () => {
+async function openPage() {
   const open = (await chrome.runtime.getContexts({ contextTypes: ['TAB'] })).find(({ documentUrl }) => documentUrl?.split('#')[0] === page);
   if (!open) return chrome.tabs.create({ url: page });
   await chrome.tabs.update(open.tabId, { active: true });
   await chrome.windows.update(open.windowId, { focused: true });
+}
+chrome.action.onClicked.addListener(openPage);
+
+// Alerts while the page is closed, see src/watch.js.
+importScripts('watch.js');
+chrome.alarms.onAlarm.addListener(() => watch.check(new URL(station[0]).origin));
+addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(openPage());
 });
 
 // rules.json stops the station's page before it's requested, so the station can't redirect anyone elsewhere.

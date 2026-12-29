@@ -3,6 +3,7 @@
 // installed extensions, as long as it stays within PER_SLOT_MAX.
 import { PACKET_SIZE } from './crypto.js';
 
+export const FEED_MAX = 3e6; // bytes. Enough headroom for 100 slots at 10 x 2,138-byte packets.
 export const PER_SLOT_MAX = 10;
 const HEAD = 5;
 export const slotSize = (count) => HEAD + count * PACKET_SIZE;
@@ -29,4 +30,21 @@ export function readFeed(data) {
     at += slotSize(count);
   }
   return slots;
+}
+
+// Reads a reply, giving up if it's bigger than it should be.
+export async function readBytes(res, max) {
+  const parts = [];
+  let size = 0;
+  for (const reader = res.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { reader.cancel(); throw new Error('too big'); }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return all;
 }
