@@ -1536,3 +1536,4 @@ a.bar-btn:hover { border-color: var(--amber); }
 .foot nav { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; }
 .foot a { padding: .4rem 0; color: var(--ink); text-underline-offset: .2em; }
 .foot a:hover { color: var(--amber-hot); }
+.token-address { padding: .9rem 1rem; border: 1px solid var(--bezel); color: var(--amber-hot); overflow-wrap: anywhere; user-select: all; }

@@ -17,7 +17,7 @@ const { version } = JSON.parse(readFileSync(at('package.json')));
 
 rmSync(out(''), { recursive: true, force: true });
 mkdirSync(out(''), { recursive: true });
-for (const name of ['guide.html', 'privacy.html', 'terms.html', 'contact.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
+for (const name of ['guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
 for (const name of ['background.js', 'takeover.js', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
 
 let page = readFileSync(at('public/index.html'), 'utf8');

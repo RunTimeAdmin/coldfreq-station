@@ -128,6 +128,14 @@ test('decoys keep airing while messages wait', () => {
   s.close();
 });
 
+test('the token page is filled in and shows one address', () => {
+  const page = (name) => readFileSync(new URL(`../public/${name}.html`, import.meta.url), 'utf8');
+  for (const name of ['token', 'terms']) assert.ok(!page(name).includes('[['), `${name}.html still has a blank to fill in`);
+  const address = page('token').match(/token-address mono">([1-9A-HJ-NP-Za-km-z]{32,44})</)?.[1];
+  assert.ok(address, 'a Solana address');
+  assert.ok(page('token').includes(`explorer.solana.com/address/${address}"`), 'the link goes to the same address');
+});
+
 test('the web side refuses bad sizes, other sites, unknown files and floods', async (t) => {
   const s = createStation(':memory:', () => false);
   const server = createServer(s, { hosts: parseHosts('Station.Example') }).listen(0, '127.0.0.1');
@@ -148,9 +156,9 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   const keys = new Uint8Array(await (await fetch(`${base}/api/keys?block=0`)).arrayBuffer());
   assert.equal(c.callSign(keys), c.callSign(ann.publicKey));
   assert.match(await (await fetch(`${base}/guide.html`)).text(), /How to use ColdFreq/);
-  for (const page of ['privacy', 'terms', 'contact']) {
+  for (const page of ['token', 'privacy', 'terms', 'contact']) {
     assert.equal((await fetch(`${base}/${page}.html`)).status, 200);
-    for (const from of ['index', 'guide', 'privacy', 'terms', 'contact', '404']) assert.ok(readFileSync(new URL(`../public/${from}.html`, import.meta.url), 'utf8').includes(`href="/${page}.html"`), `${from} links to ${page}`);
+    for (const from of ['index', 'guide', 'token', 'privacy', 'terms', 'contact', '404']) assert.ok(readFileSync(new URL(`../public/${from}.html`, import.meta.url), 'utf8').includes(`href="/${page}.html"`), `${from} links to ${page}`);
   }
   assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Disallow: \/api\//);
   assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
@@ -158,7 +166,7 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   const map = await fetch(`${base}/sitemap.xml`);
   assert.equal(map.headers.get('content-type'), 'application/xml');
   const listed = [...(await map.text()).matchAll(/<loc>https:\/\/[^/]+(\/.*?)<\/loc>/g)].map(([, path]) => path);
-  assert.equal(listed.length, 5);
+  assert.equal(listed.length, 6);
   for (const path of listed) assert.equal((await fetch(base + path)).status, 200, path);
   const lost = await fetch(`${base}/nothing-here`);
   assert.deepEqual([lost.status, lost.headers.get('content-type')], [404, 'text/html; charset=utf-8']);
