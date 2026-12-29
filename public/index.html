@@ -356,6 +356,45 @@
           <button id="change-button" class="primary" type="submit">Change it</button>
         </form>
       </div>
+      <details id="name-box" hidden>
+        <summary id="name-title"></summary>
+        <p id="name-have" hidden>People can write to that name in place of your call sign. Freqs you sign with it show the name to whoever you're writing to. Everyone else still hears numbers.</p>
+        <div id="name-want">
+          <p>Vanity names, $4.99 in COLDFREQ. Tokens used are burned.</p>
+          <p class="hint">People can write to a name like NIGHTOWL in place of your 20 characters, and your freqs can say who they're from. Your call sign stays the same. You don't need a name, or the token, to send and read.</p>
+          <p id="name-price" class="hint"></p>
+          <div id="name-pay" hidden>
+            <p>Send <strong>exactly</strong> this much COLDFREQ, in one go, from your own wallet app:</p>
+            <p id="name-amount" class="mono key"></p>
+            <p>To Solana's incinerator, an address nobody has the key to:</p>
+            <p id="name-address" class="mono key"></p>
+            <div class="row">
+              <button id="name-copy-amount" type="button">Copy amount</button>
+              <button id="name-copy-address" type="button">Copy address</button>
+            </div>
+            <ul class="hint">
+              <li>Every digit counts, because the amount is how the station knows the burn is yours. If it's different, late or sent twice, it won't count.</li>
+              <li>Burned tokens are gone. We can't return them.</li>
+              <li>Send it before <span id="name-until"></span>. It usually shows up here within two or three minutes.</li>
+              <li>Your wallet and the burn are public on Solana. Our name table doesn't mention either, but someone comparing times could guess. Waiting a few days to claim makes that harder.</li>
+              <li>We earn 1.25% of COLDFREQ trades, so we earn a little if you buy some for this.</li>
+              <li>ColdFreq never asks you to connect a wallet.</li>
+            </ul>
+          </div>
+          <p id="name-paid" hidden>Your burn is in, and it stays good for one name. It belongs to this call sign, so your recovery key is enough to claim it later.</p>
+          <form id="name-form">
+            <div id="name-ask">
+              <label for="name-pick">Name, 5 to 12 letters</label>
+              <div class="with-button">
+                <input id="name-pick" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="NIGHTOWL" required>
+                <button id="name-button" type="submit">Get the amount</button>
+              </div>
+              <p class="hint">Asking for an amount doesn't hold the name. If someone else claims it first, your burn is good for another.</p>
+            </div>
+          </form>
+        </div>
+        <p id="name-note" class="note" role="status"></p>
+      </details>
       <p id="sign-note" class="note" role="status"></p>
     </section>
 
@@ -390,12 +429,14 @@
           <input id="to" class="mono" autocomplete="off" spellcheck="false" maxlength="60" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required>
           <button id="self" type="button" hidden>Use mine</button>
         </div>
+        <p id="to-who" class="hint" role="status" hidden></p>
         <div id="to2-row" hidden>
           <label for="to2">Officer B call sign (second key half)</label>
           <div class="with-button">
             <input id="to2" class="mono" autocomplete="off" spellcheck="false" maxlength="60" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX">
             <button id="self2" type="button" hidden>Use mine</button>
           </div>
+          <p id="to2-who" class="hint" role="status" hidden></p>
         </div>
         <div id="save-row" hidden>
           <label for="name">Save it as a contact</label>
@@ -406,6 +447,10 @@
         </div>
         <label for="text">Message</label>
         <textarea id="text" rows="4" placeholder="Locked in your browser with X-Wing before leaving..." required></textarea>
+        <label id="sign-as-row" class="tp-toggle" for="sign-as" hidden>
+          <input id="sign-as" type="checkbox" checked>
+          <span>Sign it <strong id="sign-as-name"></strong>. Only the person you're writing to sees this.</span>
+        </label>
         <p id="send-wait" class="hint" role="status" hidden></p>
         <div class="row spread">
           <button id="send-button" class="primary" type="submit">Send a freq</button>

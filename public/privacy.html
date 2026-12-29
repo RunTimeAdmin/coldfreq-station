@@ -26,7 +26,8 @@
       <div><dt>Locked messages</dt><dd>A message waits in a queue until it airs, then stays available to everyone for 24 hours so people can catch up. After that the station erases it. If the station is switched off, that waits until it's back on or we wipe it. We can't read it, and it isn't stored with a sender or a recipient. The server's weekly backup, below, can hold a copy for longer.</dd></div>
       <div><dt>Public keys</dt><dd>Making a call sign puts its public key on a list that anyone can download. The key isn't tied to a name or an internet address. It stays until a full list swaps it out or you ask us to remove it. Deleting a call sign in your browser doesn't take its key off the list.</dd></div>
       <div><dt>Roster names</dt><dd>If you finish a weekly exercise and add a name to the roster, we keep that name and the time you added it, and show both to everyone while that exercise is up. We keep them afterwards until we remove them.</dd></div>
-      <div><dt>Backups</dt><dd>Our own daily backup holds only the list of public keys, and we normally keep the newest seven. If the list ever shrinks by mistake, we keep the copy from before until it's sorted out. Our hosting company also backs up the whole server about once a week. Those copies hold everything on it that day: locked messages, public keys, roster names and any logged addresses. They can also show that some broadcasts were real messages. The host keeps two at the moment, so a copy can last about two weeks.</dd></div>
+      <div><dt>Vanity names</dt><dd>If you claim one, we keep the name and the call sign it stands for, and nothing else about you. Everyone who uses the site downloads that table. While you're paying, we also keep the amount we asked you to burn, when you asked, and a random-looking code from your browser. The amount and time are erased when the burn arrives, or about two days later if it doesn't. The code is erased when you claim the name. We don't keep which burn paid for which name. A removed name stays on a list so nobody can claim it again.</dd></div>
+      <div><dt>Backups</dt><dd>Our own daily backup holds only the list of public keys and the vanity names, and we normally keep the newest seven. If the list ever shrinks by mistake, we keep the copy from before until it's sorted out. Our hosting company also backs up the whole server about once a week. Those copies hold everything on it that day: locked messages, public keys, roster names, vanity names, name payments in progress and any logged addresses. They can also show that some broadcasts were real messages. The host keeps two at the moment, so a copy can last about two weeks.</dd></div>
     </dl>
   </section>
 
@@ -48,7 +49,7 @@
 
   <section aria-labelledby="share">
     <h2 id="share">Who else gets it</h2>
-    <p>Locked messages, public keys and roster names go to everyone who uses the site, because that's how it works. Anyone can save them, and we can't get those copies back. We don't sell anything about you or share it with advertisers. Fonts, sounds and code come from our own server, or from the browser extension if you use that. We don't track you across other sites, so a Do Not Track signal changes nothing here.</p>
+    <p>Locked messages, public keys, roster names and vanity names go to everyone who uses the site, because that's how it works. Anyone can save them, and we can't get those copies back. We don't sell anything about you or share it with advertisers. Fonts, sounds and code come from our own server, or from the browser extension if you use that. We don't track you across other sites, so a Do Not Track signal changes nothing here.</p>
     <p>A court or government could order us to hand over what we have, which is what this page lists. We could also be ordered to start recording more, such as addresses.</p>
   </section>
 
@@ -56,6 +57,12 @@
     <h2 id="extension">The browser extension</h2>
     <p>The extension is this same site with its code kept in your browser, so everything above applies to it. It can only act on this station's own address, where it opens its copy of the page in place of the website. It doesn't see the other sites you visit. Removing the extension deletes what it saved, including your call sign, so save a backup file first.</p>
     <p>Our use of the information the extension handles follows the <a href="https://developer.chrome.com/docs/webstore/program-policies/policies" target="_blank" rel="noopener">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
+  </section>
+
+  <section aria-labelledby="burns">
+    <h2 id="burns">Burning tokens for a name</h2>
+    <p>Solana is public and permanent. Anyone can see that your wallet burned COLDFREQ, how much and when. The name isn't in the burn, but new names show up in our table soon after they're claimed, so someone who watches both can guess whose wallet paid for which name. Waiting a few days before you claim makes that harder, not impossible. While you pay and claim, the station can see your internet address and could connect the two if whoever runs it wanted to.</p>
+    <p>This site never connects to your wallet, and your browser never contacts Solana for us. Our server reads the burns from a public Solana service, and the price from GeckoTerminal and Jupiter. It doesn't send them anything about you.</p>
   </section>
 
   <section aria-labelledby="choices">

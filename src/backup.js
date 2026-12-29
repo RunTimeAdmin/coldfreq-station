@@ -1,6 +1,7 @@
 // The backup file: everything the vault holds, locked with the passphrase in use when it was saved.
 import { hexToBytes } from '@noble/hashes/utils.js';
 import { PUBLIC_KEY_SIZE, callSign, normalizeCallSign, seal } from './crypto.js';
+import { cleanName } from './names.js';
 import { readRecoveryKey } from './recovery.js';
 import { closeVault, openVault } from './vault.js';
 
@@ -28,7 +29,10 @@ function clean(data) {
   const names = new Set(), signs = new Set();
   return {
     seed: data.seed,
-    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, from }) => ({ slot, id, text, ...(isText(from) && { from }) })),
+    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, from, by, nick }) => ({
+      slot, id, text, ...(isText(from) && { from }),
+      ...(isText(by) && normalizeCallSign(by) === by && { by, ...(isText(nick) && cleanName(nick) === nick && { nick }) }),
+    })),
     erased: data.erased.filter(isMessage).map(({ slot, id }) => ({ slot, id })),
     contacts: data.contacts.flatMap((x) => {
       if (!isText(x?.name) || !x.name || !isText(x.sign) || normalizeCallSign(x.sign) !== x.sign) return [];
@@ -36,7 +40,7 @@ function clean(data) {
       if (names.has(name) || signs.has(x.sign)) return [];
       names.add(name);
       signs.add(x.sign);
-      return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }) }];
+      return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }), ...(isText(x.nick) && cleanName(x.nick) === x.nick && { nick: x.nick }) }];
     }),
   };
 }

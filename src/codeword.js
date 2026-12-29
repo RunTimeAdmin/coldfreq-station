@@ -32,8 +32,10 @@ export function prove(key, from, to, slot, body) {
   return proof;
 }
 
+export const inTime = (slot, airedSlot) => slot <= airedSlot + MAX_AHEAD && slot >= airedSlot - MAX_WAIT;
+
 export function checkProof(proof, key, from, to, airedSlot, body) {
   const slot = new DataView(proof.buffer, proof.byteOffset).getUint32(0);
-  if (slot > airedSlot + MAX_AHEAD || slot < airedSlot - MAX_WAIT) return false;
+  if (!inTime(slot, airedSlot)) return false;
   return equalBytes(proof.subarray(4), tag(key, from, to, slot, body));
 }
