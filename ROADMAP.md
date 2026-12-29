@@ -10,7 +10,6 @@ What's being worked on for ColdFreq, in rough order. There are no dates, and the
 
 A broadcast station gets busier with every listener, because everyone downloads everything.
 
-- **Faster sign-ups.** Save new call signs in groups, so a rush of them doesn't hold up the broadcast.
 - **More airtime when it's busy.** Messages wait for a place in a slot, and a long queue means a long wait. More packets per slot would shorten it, but every listener downloads and checks each one, so the right number needs testing.
 - **A warning about the wait.** Tell you before you send when the queue is long.
 - **Lighter visits.** Let browsers keep the fonts and sounds instead of fetching them each time.

@@ -1,10 +1,11 @@
 import http from 'node:http';
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createPublicKey, diffieHellman, generateKeyPairSync, randomInt, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
-import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint, seal } from './src/crypto.js';
+import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
 import { packSlot, slotSize } from './src/feed.js';
 import { readGames } from './src/games.js';
@@ -19,6 +20,7 @@ const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven
 // still open only gets the ones that changed. A full list is 24 MB. The page accepts up to KEY_BLOCKS_MAX blocks.
 const KEYS_MAX = 20_000;
 const KEY_BLOCK = 1250;
+const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together.
 const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
 const RECENT = 10; // slots. Open pages ask for the newest one and new visitors for the last 10, so those replies are kept in memory.
 
@@ -69,6 +71,20 @@ function shuffled(n) {
     [order[i], order[j]] = [order[j], order[i]];
   }
   return order;
+}
+
+// Whether a message can be locked to this key. It refuses what seal() would, but takes a small part of the time,
+// because Node does the X25519 half itself.
+const ours = generateKeyPairSync('x25519').privateKey;
+export function usableKey(key) {
+  try {
+    ml_kem768.encapsulate(key.subarray(0, -32));
+    const x = Buffer.from(key.subarray(-32)).toString('base64url');
+    diffieHellman({ privateKey: ours, publicKey: createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'X25519', x } }) });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysMax = KEYS_MAX) {
@@ -169,24 +185,35 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     listed: (key) => Boolean(q.hasKey.get(callSign(key))),
     // Once the list is full, a new key takes the place of a random one, so nobody can lock newcomers out by filling it.
     // Going by age would mean recording visits. Whoever was dropped is listed again the next time they unlock.
-    register(key) {
-      const sign = callSign(key);
-      if (q.hasKey.get(sign)) return 204;
-      const full = listed.length >= keysMax;
-      try { seal(key, ''); } catch { return 400; }
-      const place = full ? randomInt(listed.length) : listed.length;
+    register(key) { return this.registerAll([key])[0]; },
+    // All in one write, since each write holds up everyone else. Returns a status for each key.
+    registerAll(keys) {
+      const all = keys.map((key) => ({ key, sign: callSign(key) }));
+      const status = all.map(({ key, sign }) => (q.hasKey.get(sign) || usableKey(key) ? 204 : 400));
+      const fresh = all.filter(({ sign }, i) => status[i] === 204 && !q.hasKey.get(sign));
+      if (!fresh.length) return status;
+      const placed = new Map(); // place -> its new key. The list in memory only changes once the write has worked.
+      let size = listed.length;
       db.exec('BEGIN IMMEDIATE');
       try {
-        if (full) q.dropKey.run(listed[place].sign);
-        q.addKey.run(sign, key);
+        for (const entry of fresh) {
+          if (q.hasKey.get(entry.sign)) continue; // twice in the same group
+          const place = size < keysMax ? size++ : randomInt(size);
+          const old = placed.get(place) ?? listed[place];
+          if (old) q.dropKey.run(old.sign);
+          q.addKey.run(entry.sign, entry.key);
+          placed.set(place, entry);
+        }
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
         throw err;
       }
-      listed[place] = { sign, key };
-      changed(place);
-      return 204;
+      for (const [place, entry] of placed) {
+        listed[place] = entry;
+        changed(place);
+      }
+      return status;
     },
     // Adds saved keys while there's room, all in one write, and returns how many of them are listed.
     // Never in place of a key that's there already, or a full list would drop some of what it just restored.
@@ -285,6 +312,19 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
   const hold = createHolds(HOLD_NETWORK, HOLD_STATION, share);
   const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
   const sending = new WeakMap(); // connection -> replies still going out. One waiting behind another gets no 'close' if the visitor leaves.
+  let group = null; // new call signs waiting to be saved together
+  const signUp = async (key) => {
+    group ??= {
+      keys: [],
+      saved: new Promise((done) => { setTimeout(done, SIGN_UP_WAIT); }).then(() => {
+        const { keys } = group;
+        group = null;
+        return station.registerAll(keys);
+      }),
+    };
+    const place = group.keys.push(key) - 1;
+    return (await group.saved)[place];
+  };
   let warned = false;
   const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
     const reply = (status, body = '', type = 'text/plain') => {
@@ -337,7 +377,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         if (url.pathname === '/api/keys') {
           // Every visit registers again, so a key we already hold must not use up the limit.
           if (station.listed(body)) return reply(204);
-          return reply(take(who, REGISTER) ? station.register(body) : 429);
+          return reply(take(who, REGISTER) ? await signUp(body) : 429);
         }
         if (powBits && !verifyPow(body, req.headers['x-coldfreq-pow'], powBits)) return reply(428);
         const waiting = station.waiting();

@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PER_SLOT, createServer, createStation, parseHosts } from '../server.js';
+import { PER_SLOT, createServer, createStation, parseHosts, usableKey } from '../server.js';
 import * as c from '../src/crypto.js';
 import { readFeed } from '../src/feed.js';
 
@@ -226,6 +226,69 @@ test('a full key list takes a new key in place of an old one, and a restore neve
   assert.equal(s.register(dropped), 204);
   assert.ok(s.listed(dropped));
   s.close();
+});
+
+test('the quick key check refuses exactly what locking a message would', () => {
+  const canSeal = (key) => { try { c.seal(key, ''); return true; } catch { return false; } };
+  const P = 2n ** 255n - 19n;
+  const withX = (n) => { const k = ann.publicKey.slice(); for (let i = 0; i < 32; i++) k[c.PUBLIC_KEY_SIZE - 32 + i] = Number((n >> BigInt(8 * i)) & 255n); return k; };
+  // The X25519 points that give everyone the same secret, with and without the spare top bit.
+  const weak = [0n, 1n, P - 1n, P, P + 1n, 325606250916557431795983626356110631294008115727848805560023387167927233504n, 39382357235489614581723060781553021112529911719440698176882885853963445705823n]
+    .flatMap((n) => [withX(n), withX(n + 2n ** 255n)]);
+  const tooBig = [0, 500, 1149].map((at) => ann.publicKey.slice().fill(255, at, at + 3));
+  for (const key of [...weak, ...tooBig, new Uint8Array(c.PUBLIC_KEY_SIZE), new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)]) assert.deepEqual([usableKey(key), canSeal(key)], [false, false]);
+  for (const key of [ann.publicKey, withX(9n), withX(P + 2n), withX(2n ** 255n - 1n)]) assert.deepEqual([usableKey(key), canSeal(key)], [true, true]);
+});
+
+test('call signs saved together are all listed, and a failed write lists none of them', () => {
+  const s = createStation(':memory:', undefined, 8);
+  const keys = Array.from({ length: 30 }, () => c.keysFromSeed(c.newSeed()).publicKey);
+  const bad = new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255);
+  assert.deepEqual(s.registerAll([keys[0], bad, keys[1], keys[0], keys[2]]), [204, 400, 204, 204, 204]);
+  assert.equal(s.keyBlock(0).length, 3 * c.PUBLIC_KEY_SIZE, 'the one sent twice is listed once');
+  assert.deepEqual(s.registerAll([keys[0], bad]), [204, 400]);
+  assert.deepEqual(s.registerAll([]), []);
+  s.registerAll(keys); // more than fit
+  const inBlock = () => { const b = s.keyBlock(0); return Array.from({ length: b.length / c.PUBLIC_KEY_SIZE }, (_, i) => c.callSign(b.subarray(i * c.PUBLIC_KEY_SIZE, (i + 1) * c.PUBLIC_KEY_SIZE))).sort(); };
+  assert.equal(inBlock().length, 8);
+  assert.deepEqual(inBlock(), keys.filter((key) => s.listed(key)).map(c.callSign).sort(), 'the list people download matches the saved one');
+  s.close();
+
+  const path = join(mkdtempSync(join(tmpdir(), 'station-')), 'station.db');
+  const t = createStation(path);
+  t.register(keys[0]);
+  const other = new DatabaseSync(path);
+  other.exec("CREATE TRIGGER full BEFORE INSERT ON keys WHEN (SELECT COUNT(*) FROM keys) >= 3 BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  const tag = t.keyIndex();
+  assert.throws(() => t.registerAll(keys.slice(1, 6)), /disk full/);
+  assert.deepEqual(t.keyIndex(), tag);
+  assert.deepEqual(keys.slice(0, 6).map((key) => t.listed(key)), [true, false, false, false, false, false]);
+  other.exec('DROP TRIGGER full');
+  other.close();
+  assert.deepEqual(t.registerAll(keys.slice(1, 6)), [204, 204, 204, 204, 204]);
+  t.close();
+});
+
+test('sign-ups that arrive together each get their own answer', async (t) => {
+  const s = createStation(':memory:');
+  let writes = 0;
+  const { registerAll } = s;
+  s.registerAll = function (keys) { writes++; return registerAll.call(this, keys); };
+  const server = createServer(s, { share: 100 }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const join = (body) => fetch(`${base}/api/keys`, { method: 'POST', body, headers: { Origin: base } }).then((r) => r.status);
+  const keys = Array.from({ length: 12 }, () => c.keysFromSeed(c.newSeed()).publicKey);
+  const bad = new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255);
+  assert.deepEqual(await Promise.all([...keys, bad].map(join)), [...keys.map(() => 204), 400]);
+  assert.ok(keys.every((key) => s.listed(key)));
+  assert.ok(writes < 13, `${writes} writes for 13 sign-ups`);
+  s.registerAll = () => { writes++; throw new Error('disk full'); };
+  const late = c.keysFromSeed(c.newSeed()).publicKey;
+  assert.equal(await join(late), 500);
+  s.registerAll = registerAll;
+  assert.equal(await join(late), 204, 'one failed group does not stop the next');
 });
 
 test('the key list comes in blocks, and a change only touches the block it is in', () => {
