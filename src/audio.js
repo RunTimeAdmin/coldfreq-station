@@ -13,10 +13,15 @@ let radioGen = 0;
 let queued = []; // everything playing or waiting to play
 let tellState = () => {};
 
+// iPhones mute web sound in silent mode unless the page says it's for listening. Only Safari has this setting.
+const session = (type) => { if (globalThis.navigator?.audioSession) navigator.audioSession.type = type; };
+
 export async function startRadio() {
   const gen = ++radioGen;
+  session('playback');
   if (!ctx) {
     const c = new AudioContext();
+    c.resume().catch(() => {}); // now, not after the clips load: iPhones only start sound during the tap
     const names = [...'0123456789', 'break', 'end', 'intro', 'preamble'];
     const loaded = clips ?? Object.fromEntries(await Promise.all(names.map(async (n) => {
       const res = await fetch(`/voice/${n}.wav`);
@@ -81,6 +86,7 @@ export function readWave() {
 
 export function stopRadio() {
   radioGen++;
+  session('auto');
   if (!ctx) return;
   const old = ctx;
   ctx = null;
