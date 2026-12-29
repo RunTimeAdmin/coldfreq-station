@@ -61,7 +61,7 @@ The locks are X-Wing (ML-KEM-768 with X25519) and ChaCha20-Poly1305, from Paul M
 | Old messages, if your recovery key is stolen | **No.** The key opens every packet the thief saved. |
 | You, if the server is taken over | **Not on the website.** It could send altered code that copies your key. |
 
-The last row is the weak spot of nearly every encrypted web app. The [browser extension](docs/extension.md) fixes most of it by carrying its own copy of the code, so the station only supplies data.
+The last row is the weak spot of nearly every encrypted web app. The [browser extension](docs/extension.md), now in the [Chrome Web Store](https://chromewebstore.google.com/detail/coldfreq/afjjdciciammnefpenoomhkgakecphob), fixes most of it by carrying its own copy of the code, so the station only supplies data.
 
 [How it works](docs/how-it-works.md) has the packet layout, the sending limits and the full list of what can leak.
 
