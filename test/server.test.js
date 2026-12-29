@@ -44,6 +44,28 @@ test('the queue has a limit, resending does not use a second place, and old pack
   s.close();
 });
 
+test('the wait is a rough step that only changes every ten slots', async () => {
+  const s = createStation(':memory:', () => true); // nothing queued airs, so the queue only grows
+  const fill = (n) => { while (s.waiting() < n) s.send(c.decoy()); };
+  assert.equal(s.wait(), 0);
+  fill(24); s.air(1);
+  assert.equal(s.wait(), 0);
+  fill(25);
+  for (let slot = 2; slot < 10; slot++) s.air(slot);
+  assert.equal(s.wait(), 0, 'nobody can watch the queue cross a step');
+  s.air(10);
+  assert.equal(s.wait(), 10);
+  fill(99); s.air(20); assert.equal(s.wait(), 10);
+  fill(100); s.air(30); assert.equal(s.wait(), 30);
+  fill(250); s.air(40); assert.equal(s.wait(), 60);
+  const server = createServer(s, { proxies: new Set() }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/broadcasts?since=40`);
+  assert.equal(res.headers.get('X-Station-Wait'), '60');
+  server.close();
+  s.close();
+});
+
 test('recent broadcasts come from memory, and a new one shows up at once', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'station-')), 'station.db');
   const s = createStation(path);
