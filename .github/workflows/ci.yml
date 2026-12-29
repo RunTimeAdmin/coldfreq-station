@@ -21,6 +21,7 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: npm run build:extension
+      - run: npm run build:store
       - run: npm test
 
   images:
