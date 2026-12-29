@@ -40,17 +40,19 @@ test('a zip holds every file, unchanged, and comes out the same twice', () => {
 });
 
 // Runs background.js with a stand-in for Chrome. Returns where each tab was sent.
-async function run(open, event) {
+async function run(open, event, press) {
   const sent = {};
-  let updated;
+  let updated, click;
   const on = { addListener() {} };
   const chrome = {
-    runtime: { getURL: (p) => `chrome-extension://me/${p}`, getManifest: () => ({ host_permissions: ['https://station.example/*', 'http://station.example/*'] }), onMessage: on },
-    action: { onClicked: on },
-    tabs: { onUpdated: { addListener: (f) => { updated = f; } }, query: async () => open, update: (id, { url }) => { sent[id] = url; } },
+    runtime: { getURL: (p) => `chrome-extension://me/${p}`, getManifest: () => ({ host_permissions: ['https://station.example/*', 'http://station.example/*'] }), onMessage: on, getContexts: async () => press ?? [] },
+    action: { onClicked: { addListener: (f) => { click = f; } } },
+    windows: { update: async (id, { focused }) => { sent.window = focused && id; } },
+    tabs: { onUpdated: { addListener: (f) => { updated = f; } }, query: async () => open, update: (id, { url, active }) => { sent[id] = url ?? (active && 'front'); }, create: ({ url }) => { sent.created = url; } },
   };
   vm.runInNewContext(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), { chrome, URL });
   await new Promise(setImmediate);
+  if (press) await click();
   if (event) updated(event.id, { status: event.status }, event);
   return sent;
 }
@@ -70,4 +72,10 @@ test('other sites are left alone, even with a similar address', async () => {
 test('on starting, it takes tabs Chrome blocked and leaves a working website tab', async () => {
   const url = 'https://station.example/#abc';
   assert.deepEqual(await run([{ id: 1, url, title: 'station.example' }, { id: 2, url, title: 'ColdFreq: secret messages' }]), { 1: `${OURS}#abc` });
+});
+
+test('the toolbar button goes back to an open page instead of opening a second one', async () => {
+  assert.deepEqual(await run([], null, []), { created: OURS });
+  assert.deepEqual(await run([], null, [{ tabId: 4, windowId: 2, documentUrl: 'chrome-extension://me/guide.html' }]), { created: OURS });
+  assert.deepEqual(await run([], null, [{ tabId: 5, windowId: 3, documentUrl: `${OURS}#abc` }]), { 5: 'front', window: 3 });
 });
