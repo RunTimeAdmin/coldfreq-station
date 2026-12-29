@@ -132,7 +132,7 @@ test('an alert comes only when asked for and out of sight, and says nothing abou
     await arrive('secret two');
     assert.equal(shown.length, 2);
     // A picture or sound would be fetched from the station, which gives away whose broadcast it was.
-    assert.deepEqual(shown[1], { title: 'ColdFreq', body: 'A message arrived. Open the ColdFreq tab to read it.', tag: 'coldfreq' });
+    assert.deepEqual(shown[1], { title: 'ColdFreq', body: "You've got a freq. Open the ColdFreq tab to read it.", tag: 'coldfreq' });
     await pause(1500);
     assert.equal(shown.length, 2, 'once per message');
     document.hidden = false;
