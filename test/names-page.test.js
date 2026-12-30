@@ -96,7 +96,7 @@ test('visitors are told about names before they have a call sign, but only on a 
 test('while there is no price the form says so, and it opens up once there is one', async () => {
   let tokens = null;
   const names = station(() => []);
-  const page = await openPage(browser(), (r) => (r.path === '/api/names/status' ? { body: new TextEncoder().encode(JSON.stringify({ state: 'none', tokens })) } : names(r)));
+  const page = await openPage(browser(), (r) => (r.path === '/api/names/status' ? { body: new TextEncoder().encode(JSON.stringify({ state: 'none', tokens })) } : names(r)), '');
   await unlock(page);
   await until(() => !page.$('name-box').hidden);
   page.$('name-box').open = true;
@@ -108,6 +108,29 @@ test('while there is no price the form says so, and it opens up once there is on
   page.$('name-box').ontoggle();
   await until(() => page.$('name-button').textContent === 'Get the amount');
   assert.equal(page.$('name-button').disabled, false);
+  page.$('name-box').open = false;
+  page.$('name-box').ontoggle(); // stops its timer
+  page.close();
+});
+
+test('the extension leaves out the payment, and still claims a name paid for on the website', async () => {
+  let state = 'waiting';
+  const names = station(() => []);
+  const page = await openPage(browser(), (r) => (r.path === '/api/names/status' ? { body: new TextEncoder().encode(JSON.stringify({ state, units: 5, until: Date.now(), tokens: 5 })) } : names(r)));
+  await unlock(page);
+  await until(() => !page.$('name-box').hidden);
+  const look = async () => { const before = page.requests.length; page.$('name-box').open = true; page.$('name-box').ontoggle(); await until(() => page.requests.length > before); await new Promise((r) => setTimeout(r, 50)); };
+  await look();
+  assert.deepEqual(['name-pay', 'name-paid', 'name-ask'].map((id) => page.$(id).hidden), [false, true, true]);
+  assert.equal(page.$('name-amount').textContent + page.$('name-address').textContent, '');
+  page.$('name-pick').value = 'NIGHTOWL';
+  await page.$('name-form').submit();
+  assert.ok(!page.requests.some((r) => /names\/(order|challenge)/.test(r.path)));
+  state = 'paid';
+  await look();
+  assert.deepEqual(['name-pay', 'name-paid', 'name-ask'].map((id) => page.$(id).hidden), [true, false, false]);
+  await page.$('name-form').submit();
+  assert.ok(page.requests.some((r) => r.path === '/api/names/challenge'));
   page.$('name-box').open = false;
   page.$('name-box').ontoggle(); // stops its timer
   page.close();

@@ -30,6 +30,17 @@ const swap = (from, to) => {
 swap('<html lang="en">', `<html lang="en" data-station="${station.origin}">`);
 swap(page.match(/<div><dt>You have to trust this site<\/dt>.*?<\/div>/s)?.[0] ?? 'trust section',
   "<div><dt>You have to trust this extension</dt><dd>The code came with the extension, so the station can't change it. Whoever publishes the extension could still put harmful code in an update.</dd></div>");
+// The store doesn't allow some kinds of payment, so names are bought on the website. A finished burn can still be claimed here.
+swap('Get or unlock your call sign, and the form shows up here.', "You get one on the website, and it works here too.");
+swap(page.match(/<div id="name-pay" hidden>.*?<\/div>(?=\s*<p id="name-paid")/s)?.[0] ?? 'payment steps', `<div id="name-pay">
+            <p>The extension doesn't sell names. You can get one for this call sign on the website:</p>
+            <ol>
+              <li>Press <b>Show recovery key</b> above and save the key.</li>
+              <li>Open a private (Incognito) window and go to ${station.host}. The extension is normally off there, so you get the website.</li>
+              <li>Under <b>I already have one</b>, restore your call sign with that key, then press <b>NAMES</b>.</li>
+            </ol>
+            <p class="hint">Once your burn is in, you can claim the name there or here.</p>
+          </div>`);
 writeFileSync(out('index.html'), page);
 
 // A redirect rule would be simpler, but it loses the call sign and fails on links from other sites.

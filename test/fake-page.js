@@ -32,8 +32,9 @@ const closeLast = () => { timers.forEach(clearInterval); timers = []; };
 // answer({ path, since, body }) plays the station: { status, body, time }, or a promise that never settles.
 // time is the station's clock in milliseconds, the same as ours if left out.
 // The call sign list is one block unless a test answers /api/keys/index itself. Its index comes from that block.
+// here is the station's address as the extension has it, or '' for the website.
 // Opening a page closes the last one. storage is a Map, so a second page can start with what the first one left.
-export async function openPage(storage, answer) {
+export async function openPage(storage, answer, here = 'https://station.test') {
   closeLast();
   const els = {};
   for (const [tag, name, id] of html.matchAll(/<(\w+)[^>]*?\sid="([^"]+)"[^>]*>/g)) {
@@ -43,7 +44,7 @@ export async function openPage(storage, answer) {
   const requests = [];
   const realInterval = globalThis.setInterval;
   define('localStorage', { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { if (storage.full?.(k)) throw new Error('full'); storage.set(k, String(v)); }, removeItem: (k) => storage.delete(k) });
-  define('document', { getElementById: (id) => els[id] ?? null, documentElement: { dataset: { station: 'https://station.test' } }, createElement: (tag) => new El(tag), querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, hidden: false, activeElement: null });
+  define('document', { getElementById: (id) => els[id] ?? null, documentElement: { dataset: { station: here } }, createElement: (tag) => new El(tag), querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, hidden: false, activeElement: null });
   define('location', { hash: '', pathname: '/', origin: 'https://station.test', reload() {} });
   const listeners = {};
   define('window', { addEventListener(name, run) { listeners[name] = run; } });
@@ -56,7 +57,7 @@ export async function openPage(storage, answer) {
   define('Worker', undefined);
   define('setInterval', (...args) => { const t = realInterval(...args).unref(); timers.push(t); return t; });
   define('fetch', async (address, { body } = {}) => {
-    const url = new URL(address);
+    const url = new URL(address, 'https://station.test');
     const request = { path: url.pathname, since: Number(url.searchParams.get('since')), block: Number(url.searchParams.get('block')), body };
     requests.push(request);
     let reply = await answer(request);
