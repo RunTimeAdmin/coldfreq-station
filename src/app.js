@@ -947,7 +947,10 @@ function whoIs(typed) {
 const myName = () => names?.bySign.get(me?.sign)?.name;
 const signing = () => Boolean(myName() && !isTwoPerson() && $('sign-as').checked);
 const nameBox = startNames({ $, call, getMe: () => me, myName, claimed: async () => { namesAt = 0; await updateNames(); } });
+$('names-link').onclick = () => { if (!$('name-box').hidden) $('name-box').open = true; };
 function drawNames() {
+  $('names').hidden = $('names-link').hidden = !names;
+  $('names-how').hidden = Boolean(me);
   $('name-box').hidden = !me || !names;
   $('sign-as-row').hidden = !myName() || isTwoPerson();
   $('sign-as-name').textContent = myName() ?? '';

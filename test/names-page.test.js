@@ -71,3 +71,24 @@ test('a name that moves is refused, whatever the contact is saved as', async () 
   assert.match(page.$('to2-who').textContent, /Dave/);
   page.close();
 });
+
+test('visitors are told about names before they have a call sign, but only on a station that has names', async () => {
+  let page = await openPage(new Map(), station(() => []));
+  await until(() => !page.$('names').hidden);
+  assert.equal(page.$('names-link').hidden, false);
+  assert.equal(page.$('names-how').hidden, false);
+  assert.equal(page.$('name-box').hidden, true);
+  page.close();
+  page = await openPage(browser(), station(() => []));
+  await unlock(page);
+  await until(() => !page.$('name-box').hidden);
+  assert.equal(page.$('names-how').hidden, true);
+  page.$('names-link').onclick();
+  assert.equal(page.$('name-box').open, true);
+  page.close();
+  page = await openPage(browser(), station(() => null));
+  await unlock(page);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(page.$('names').hidden && page.$('names-link').hidden);
+  page.close();
+});
