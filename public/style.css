@@ -1217,6 +1217,10 @@ textarea { resize: vertical; display: block; }
 #choose input, #unlock input, #change input, #restore-file input { margin-bottom: .9rem; }
 details { margin-top: 1.15rem; color: var(--soft); }
 summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 0; }
+.names { margin-top: 1.4rem; padding: .9rem 1rem; border: 1px solid var(--bezel-hi); background: var(--panel-deep); }
+.names > p, .names > details { margin: 0; }
+.names { scroll-margin-top: 7rem; } /* clear of the sticky header */
+.names a { color: var(--amber); }
 details form { display: grid; gap: .55rem; justify-items: start; padding-top: .5rem; }
 
 /* ---- Transmission Log ---- */
