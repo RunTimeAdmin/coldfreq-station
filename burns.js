@@ -95,7 +95,9 @@ export const readPrices = () => Promise.all(SOURCES.map(([url, pick]) => getJson
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(new URL('./data/', import.meta.url), { recursive: true });
   const names = createNames(process.env.NAMES_DB || fileURLToPath(new URL('./data/names.db', import.meta.url)));
-  const rpc = solana(process.env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com');
+  const address = process.env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com';
+  if (!URL.canParse(address)) throw new Error("SOLANA_RPC isn't a web address"); // said here, since fetch would print it, key and all
+  const rpc = solana(address);
   const pricer = createPricer();
   // Two loops, so a slow chain can't make the price go stale.
   const loop = async (work) => {
