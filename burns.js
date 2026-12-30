@@ -59,10 +59,13 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
     if (page.length < PAGE) break;
     before = page.at(-1).signature;
   }
+  // Reading each one takes a request, and a new or restored table has the whole history to get past. Going by the orders and not by
+  // a number of days means a payment still counts after this has been down for a while.
+  const earliest = names.earliest();
   let matched = 0;
-  for (const { signature, err } of fresh.reverse()) {
+  for (const { signature, err, blockTime } of fresh.reverse()) {
     let units = 0, at = 0;
-    if (!err) {
+    if (!err && !(blockTime && blockTime * 1000 < earliest)) {
       const tx = await rpc('getTransaction', [signature, { encoding: 'jsonParsed', commitment: 'finalized', maxSupportedTransactionVersion: TX_VERSION }]).catch((e) => { if (e.code === TOO_NEW) return TOO_NEW; throw e; });
       // Stopping at one we can't read would stop every later burn too, so a person has to look at it. It's public anyway.
       if (tx === TOO_NEW) console.error(`skipped a transaction this can't read: ${signature}`);
@@ -91,6 +94,13 @@ export function createPricer(samples = [], save = () => {}) {
   };
 }
 
+// A source that didn't answer says nothing about the price, so the last one stands until it's too old. When both answered
+// and there's still no price to trust, names stop selling at once.
+export function keepPrice(names, pricer, prices, now) {
+  const usd = pricer(prices, now);
+  if (usd || prices.every((p) => p != null)) names.setPrice(usd, now);
+}
+
 export const readPrices = () => Promise.all(SOURCES.map(([url, pick]) => getJson(url).then(pick, () => null)));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -117,8 +127,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       } catch (err) { console.error('burns not read:', err.message); }
     }),
     loop(async () => {
-      const usd = pricer(await readPrices(), Date.now());
-      names.setPrice(usd, Date.now());
+      keepPrice(names, pricer, await readPrices(), Date.now());
     }),
   ]);
   names.close();

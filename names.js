@@ -8,6 +8,7 @@ import { NAMES_MAX, NAME_USD, ORDER_HOURS, skeleton } from './src/names.js';
 const HOUR = 3600_000;
 const ORDERS_MAX = 50_000; // orders are free to make, so this is high enough that a few dozen networks can't use them all up
 const PRICE_AGE = 10 * 60_000; // an older price isn't used
+const CLOCKS = 5 * 60_000; // how far the chain's clock and ours can differ
 const ORDERS_KEPT = 2 * ORDER_HOURS * HOUR;
 const RESERVED = ['COLDFREQ', 'COLDFREAK', 'STATION', 'ADMIN', 'OPERATOR', 'SUPPORT', 'OFFICIAL', 'SECURITY', 'MODERATOR', 'RUNTIMEADMIN', 'SYSTEM', 'HELPDESK', 'ANONYMOUS', 'UNKNOWN', 'NOBODY', 'EVERYONE', 'YOURSELF', 'VERIFIED'];
 
@@ -46,6 +47,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     addOrder: 'INSERT OR IGNORE INTO orders VALUES (?, ?, ?)',
     dropOrder: 'DELETE FROM orders WHERE units = ?',
     prune: 'DELETE FROM orders WHERE at < ?',
+    oldest: 'SELECT MIN(at) at FROM orders',
     isPaid: 'SELECT 1 FROM paid WHERE code = ?',
     pay: 'INSERT OR IGNORE INTO paid VALUES (?)',
     allPaid: 'SELECT code FROM paid',
@@ -109,14 +111,15 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
       return once(() => {
         q.set.run('cursor', signature);
         const order = units > 0 ? q.order.get(units) : null;
-        // The chain's clock and ours can differ a little.
-        if (!order || at < order.at - 5 * 60_000 || at > order.at + ORDER_HOURS * HOUR + 5 * 60_000) return false;
+        if (!order || at < order.at - CLOCKS || at > order.at + ORDER_HOURS * HOUR + CLOCKS) return false;
         q.dropOrder.run(units);
         q.pay.run(order.code);
         return true;
       });
     },
     cursor: () => q.get.get('cursor')?.v ?? null,
+    // A burn from before this time can't match any order we have.
+    earliest: () => (q.oldest.get().at ?? Infinity) - CLOCKS,
     // usd is null when there's no price to trust.
     setPrice: (usd, now) => { q.set.run('price', JSON.stringify({ usd, at: now })); },
     // The last hour of prices, kept so a restart doesn't put names on hold.

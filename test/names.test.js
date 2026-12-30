@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, createStation } from '../server.js';
 import { createNames, parseBlocklist } from '../names.js';
-import { BURN_ACCOUNT, MINT, createPricer, readBurns, unitsBurned } from '../burns.js';
+import { BURN_ACCOUNT, MINT, createPricer, keepPrice, readBurns, unitsBurned } from '../burns.js';
 import * as c from '../src/crypto.js';
 import { NAMES_MAX, NAME_USD, TAG_SIZE, answerChallenge, claimCode, cleanName, codeHash, formatAmount, packTable, readTable, skeleton } from '../src/names.js';
 import { checkSigner, claimedSigner, makeSigner, sharedKey } from '../src/signer.js';
@@ -29,7 +29,7 @@ const burnTx = (units, { before = 0, err = null, at = Date.now(), mint = MINT, a
 // Solana, with these transactions on the burn account, oldest first.
 const chain = (txs) => async (method, [what, { until, before, limit } = {}]) => {
   if (method === 'getTransaction') return txs.find((t) => t.sig === what)?.tx ?? null;
-  const list = txs.map((t) => ({ signature: t.sig, err: t.tx?.meta.err ?? null })).reverse();
+  const list = txs.map((t) => ({ signature: t.sig, err: t.tx?.meta.err ?? null, blockTime: t.tx?.blockTime ?? null })).reverse();
   const from = before ? list.findIndex((x) => x.signature === before) + 1 : 0;
   const to = until ? list.findIndex((x) => x.signature === until) : list.length;
   return list.slice(from, to).slice(0, limit);
@@ -148,6 +148,43 @@ test('a burn made in time still counts if the reader was behind and a new amount
   assert.notEqual(names.order('a', later).units, first);
   assert.equal(names.burned({ units: first, at: now + HOUR, signature: 's' }), true);
   assert.equal(names.status('a', later).state, 'paid');
+  names.close();
+});
+
+test('burns from before any open order are passed over without reading each one, and a late reader still counts what was paid', async () => {
+  const now = Date.now();
+  const names = createNames(':memory:'); // new, or just restored, so it has no place in the history
+  names.setPrice(0.0000025, now);
+  const txs = Array.from({ length: 30 }, (_, i) => ({ sig: `old${i}`, tx: burnTx(9, { at: now - HOUR }) }));
+  let reads = 0;
+  const counted = (method, params) => { if (method === 'getTransaction') reads++; return chain(txs)(method, params); };
+  assert.deepEqual(await readBurns(names, counted, now), { read: 30, matched: 0 });
+  assert.deepEqual([reads, names.cursor()], [0, 'old29']);
+  const { units } = names.order('a', now);
+  txs.push({ sig: 'dust', tx: burnTx(1, { at: now - HOUR }) }, { sig: 'paid', tx: burnTx(units, { at: now + HOUR }) });
+  assert.deepEqual(await readBurns(names, counted, now + 5 * 24 * HOUR), { read: 2, matched: 1 }, 'five days late');
+  assert.equal(reads, 1);
+  assert.equal(names.status('a', now).state, 'paid');
+  names.close();
+});
+
+test('a price source that is down for a moment keeps the last price, and any doubt about the price drops it', () => {
+  const names = createNames(':memory:'), price = createPricer();
+  const p = 0.0000025, now = Date.now(), at = (i) => now + i * 60_000;
+  for (let i = 0; i < 20; i++) keepPrice(names, price, [p, p], at(i));
+  const tokens = Math.ceil(NAME_USD / p);
+  assert.equal(names.tokens(at(19)), tokens);
+  keepPrice(names, price, [p, null], at(20));
+  assert.equal(names.tokens(at(20)), tokens);
+  keepPrice(names, price, [undefined, p], at(28));
+  assert.equal(names.tokens(at(28)), tokens);
+  assert.equal(names.tokens(at(30)), null, 'but not for more than ten minutes');
+  for (const bad of [[p, p * 1.2], [p * 2, p * 2]]) {
+    keepPrice(names, price, [p, p], at(31));
+    assert.equal(names.tokens(at(31)), tokens);
+    keepPrice(names, price, bad, at(32));
+    assert.equal(names.tokens(at(32)), null, 'they disagree, or it jumped');
+  }
   names.close();
 });
 
