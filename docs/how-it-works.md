@@ -41,6 +41,22 @@ The number per slot is `PER_SLOT` in `server.js`. The page and extension accept 
 
 Two contacts can save the same code word to prove who wrote what. The browser turns it into a key with scrypt, mixing in both call signs, and puts a 16-byte HMAC-SHA256 inside the locked packet. It covers the text, both call signs and the time it was sent. The station can't tell which messages have one.
 
+## Vanity names
+
+A name stands in for a call sign. The station's table (`names` in `data/names.db`) has two columns, the name and the call sign. When the page downloads it, each name comes with the public key, and the page works the call sign out from that. So the station can't pair a call sign with somebody else's key. It could still give a name to the wrong call sign. The page shows the call sign next to the name, and once you've saved a contact it won't send to that name if the call sign changes.
+
+Every page downloads the whole table on a ten-minute timer, so the station can't tell who looked up whom, or that a signed message has just been opened.
+
+**Paying.** The browser makes a claim code from the seed and sends its hash. The station answers with an amount nobody else has, using the six decimal places. The person sends exactly that to Solana's incinerator from their own wallet, and `burns.js` spots the amount on the public chain. The amount is wiped when the burn arrives and the code when it's used, so nothing stored ties a burn to a name.
+
+**Claiming.** X-Wing keys can't sign. The station locks a fresh secret to the call sign's public key, and the browser answers with an HMAC, made from that secret, over the name, call sign and claim code. The browser never sends back anything it unlocked.
+
+**Signing a message.** The X25519 halves of two X-Wing keys give both people the same secret. The sender puts their call sign, the slot and an HMAC in the packet's padding, 33 bytes in all. Only the person it's for can see or check it, and they can't prove it to anyone else, because they could have made it. It's good for 12 hours, like a code-word proof. It isn't post-quantum, and someone who steals your key can fake messages to you from anyone. A code word covers both.
+
+**The price** comes from two public sources that have to agree within 10%. The station uses the middle of the last hour, and sells nothing if the latest price is more than 30% away from it or older than ten minutes.
+
+Names are off unless `NAMES=on`. They also need `burns.js` running with the same `data` folder, and a list of words to refuse in `data/names-blocked.txt`. `deploy/names.js` lists, removes, saves and restores names. The token and prices are ColdFreq's own, so another station has to change them in `burns.js` and the page.
+
 ## The two-person rule
 
 The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. The locked text is always the same size, so one half can't open it or show how long the message is. These messages hold up to 685 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
@@ -84,6 +100,9 @@ The station answers these requests:
 | `GET /api/keys?block=N` | One block, up to 1,250 public keys of 1,216 bytes each |
 | `POST /api/keys` | Adds a public key |
 | `POST /api/send` | Queues one packet, with its proof of work in `X-ColdFreq-PoW` |
+| `GET /api/names?have=TAG` | The vanity name table, or 204 if it hasn't changed |
+| `POST /api/names/status`, `order` | How a payment is going, and an amount to burn |
+| `POST /api/names/challenge`, `claim` | Proves you own a call sign, and claims a name for it |
 | `GET /api/puzzle` | Today's lock |
 | `GET /api/exercise` | This week's exercise and its list of names |
 | `POST /api/exercise/clear` | Adds a name, with a proof made from the last answer |
@@ -95,6 +114,7 @@ The station answers these requests:
 | `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
 | `src/crypto.js` | Packet format, call signs, locking and opening |
 | `src/codeword.js`, `src/twoperson.js` | Code-word proofs and split messages |
+| `names.js`, `burns.js`, `src/names.js`, `src/signer.js` | Vanity names, the burn and price reader, signed messages |
 | `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
 | `src/app.js`, `src/decrypt.worker.js` | The page, and the workers that try packets |
 | `src/audio.js`, `src/lock3d.js` | The radio voice and the 3D lock |

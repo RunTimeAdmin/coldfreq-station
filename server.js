@@ -4,11 +4,13 @@ import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
+import { createNames, readBlocklist } from './names.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
 import { packSlot, slotSize } from './src/feed.js';
 import { readGames } from './src/games.js';
+import { TAG_SIZE, claimMac, cleanName, codeHash, makeChallenge, packTable } from './src/names.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, verifyPow } from './src/pow.js';
 
 const KEEP_SLOTS = (24 * 3600) / SLOT_SECONDS;
@@ -44,6 +46,12 @@ const SEND_CROWDED = { name: 'send-crowded', max: 2, window: 60 * MINUTE };
 const SEND_PACKED = { name: 'send-packed', max: 2, window: 12 * 60 * MINUTE };
 const EXERCISE = [{ name: 'exercise', max: 3, window: 10 * MINUTE }, { name: 'exercise-day', max: 5, window: 24 * 60 * MINUTE }];
 const ROSTER_MAX = 50; // names per exercise
+// Asking what a burn should be, and claiming the name. Checking on a payment only counts as a request.
+const ORDER = [{ name: 'order', max: 10, window: 10 * MINUTE }, { name: 'order-day', max: 40, window: 24 * 60 * MINUTE }];
+const CLAIM = [{ name: 'claim', max: 10, window: 10 * MINUTE }, { name: 'claim-day', max: 40, window: 24 * 60 * MINUTE }];
+const CHALLENGE_AGE = 2 * MINUTE;
+const CHALLENGES_MAX = 1000;
+const TABLE_AGE = MINUTE; // how long a removed name can stay in the table we send
 const REGISTER = [{ name: 'key', max: 5, window: 10 * MINUTE }, { name: 'key-day', max: 20, window: 24 * 60 * MINUTE }];
 
 // The names this station answers to, which stops other sites posing as it. HOSTNAMES adds the public ones.
@@ -93,7 +101,8 @@ export function usableKey(key) {
   }
 }
 
-export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysMax = KEYS_MAX) {
+// isNamed says which call signs have a vanity name. Their keys keep their place in a full list, since the name is no use without one.
+export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysMax = KEYS_MAX, isNamed = () => false) {
   const db = new DatabaseSync(dbPath);
   // The queue holds no time and no sender. secure_delete wipes a row's bytes once it has aired.
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;');
@@ -118,6 +127,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     feed: 'SELECT slot, packet FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?) ORDER BY slot, place',
     hasKey: 'SELECT 1 FROM keys WHERE sign = ?',
     dropKey: 'DELETE FROM keys WHERE sign = ?',
+    keyOf: 'SELECT key FROM keys WHERE sign = ?',
     addKey: 'INSERT INTO keys VALUES (?, ?)',
     keys: 'SELECT sign, key FROM keys',
     rosterCount: 'SELECT COUNT(*) n FROM roster WHERE ex = ?',
@@ -195,6 +205,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       return 202;
     },
     listed: (key) => Boolean(q.hasKey.get(callSign(key))),
+    keyOf: (sign) => q.keyOf.get(sign)?.key,
     // Once the list is full, a new key takes the place of a random one, so nobody can lock newcomers out by filling it.
     // Going by age would mean recording visits. Whoever was dropped is listed again the next time they unlock.
     register(key) { return this.registerAll([key])[0]; },
@@ -210,8 +221,10 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       try {
         for (const entry of fresh) {
           if (q.hasKey.get(entry.sign)) continue; // twice in the same group
-          const place = size < keysMax ? size++ : randomInt(size);
-          const old = placed.get(place) ?? listed[place];
+          let place = size < keysMax ? size++ : randomInt(size);
+          const at = () => placed.get(place) ?? listed[place];
+          for (let tries = 0; at() && isNamed(at().sign) && tries < 100; tries++) place = randomInt(size);
+          const old = at();
           if (old) q.dropKey.run(old.sign);
           q.addKey.run(entry.sign, entry.key);
           placed.set(place, entry);
@@ -319,7 +332,7 @@ async function readJson(req, max) {
 }
 
 // share multiplies every limit, for a station whose visitors all arrive from one address, as they do over Tor.
-export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now } = {}) {
+export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now, names = null } = {}) {
   const limit = createLimits(now);
   const hold = createHolds(HOLD_NETWORK, HOLD_STATION, share);
   const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
@@ -336,6 +349,54 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
     };
     const place = group.keys.push(key) - 1;
     return (await group.saved)[place];
+  };
+  // The name table, built at most once a minute unless a claim changes it.
+  let table = null, tableAt = 0;
+  const nameTable = () => {
+    if (table && Date.now() - tableAt < TABLE_AGE) return table;
+    tableAt = Date.now();
+    return (table = Buffer.from(packTable(names.all().flatMap(({ name, sign }) => {
+      const key = station.keyOf(sign);
+      return key ? [{ name, key }] : []; // back in when its owner next unlocks
+    }))));
+  };
+  const challenges = new Map(); // id -> { secret, sign, at }, in memory only and good for one try
+  const answerNames = async (req, url, who, reply) => {
+    const job = url.pathname.slice('/api/names/'.length);
+    if (job === 'challenge') {
+      const key = await readExactly(req, PUBLIC_KEY_SIZE);
+      if (!key) return reply(400);
+      if (!take(who, CLAIM)) return reply(429);
+      if (!station.listed(key)) return reply(404);
+      for (const [id, { at }] of challenges) if (at < Date.now() - CHALLENGE_AGE) challenges.delete(id);
+      if (challenges.size >= CHALLENGES_MAX) return reply(503);
+      const { challenge, secret } = makeChallenge(key);
+      challenges.set(createHash('sha256').update(challenge).digest('hex'), { secret, sign: callSign(key), at: Date.now() });
+      return reply(200, Buffer.from(challenge), 'application/octet-stream');
+    }
+    if (!['status', 'order', 'claim'].includes(job)) return reply(404);
+    const body = await readJson(req, 1024);
+    const isHex = (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
+    if (!isHex(body?.code)) return reply(400);
+    const json = (x) => reply(200, JSON.stringify(x), 'application/json');
+    if (job === 'status') return json({ ...names.status(body.code, Date.now()), tokens: names.tokens(Date.now()) });
+    const name = cleanName(body.name);
+    if (!name) return reply(400);
+    if (job === 'order') {
+      if (!take(who, ORDER)) return reply(429);
+      const why = names.problem(name);
+      if (why) return reply(409, why);
+      const order = names.order(body.code, Date.now());
+      return order ? json(order) : reply(503);
+    }
+    const asked = isHex(body.id) && challenges.get(body.id);
+    challenges.delete(body.id);
+    if (!asked || asked.at < Date.now() - CHALLENGE_AGE || !isHex(body.mac)) return reply(403);
+    if (!timingSafeEqual(Buffer.from(body.mac, 'hex'), Buffer.from(claimMac(asked.secret, name, asked.sign, body.code), 'hex'))) return reply(403);
+    const why = names.claim(name, asked.sign, codeHash(body.code));
+    if (why) return reply(409, why);
+    table = null;
+    return reply(204);
   };
   let warned = false;
   const server = http.createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
@@ -371,6 +432,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       if (req.method === 'POST') {
         const { origin } = req.headers;
         if (!EXTENSIONS.has(origin) && (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.host)) return reply(403);
+        if (names && url.pathname.startsWith('/api/names/')) return await answerNames(req, url, who, reply);
         if (url.pathname === '/api/exercise/clear') {
           if (!take(who, EXERCISE)) return reply(429);
           const body = await readJson(req, 512);
@@ -410,6 +472,10 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         const block = /^\d{1,3}$/.test(ask) ? station.keyBlock(Number(ask)) : null;
         return block ? download(block.length, () => block) : reply(404);
       }
+      if (names && url.pathname === '/api/names') {
+        const all = nameTable();
+        return url.searchParams.get('have') === all.subarray(0, TAG_SIZE).toString('hex') ? reply(204) : download(all.length, () => all);
+      }
       if (url.pathname === '/api/puzzle') {
         const puzzle = puzzleFor(puzzles, Date.now(), { review, ask: url.searchParams.get('n') });
         return puzzle ? reply(200, puzzle, 'application/json') : reply(204);
@@ -441,7 +507,9 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(new URL('./data/', import.meta.url), { recursive: true });
-  const station = createStation(fileURLToPath(new URL('./data/station.db', import.meta.url)));
+  // Vanity names are off unless NAMES=on. They need a list of words to refuse, or the first bad name is up before anyone sees it.
+  const names = process.env.NAMES === 'on' ? createNames(process.env.NAMES_DB || fileURLToPath(new URL('./data/names.db', import.meta.url)), readBlocklist(process.env.NAMES_BLOCKLIST || fileURLToPath(new URL('./data/names-blocked.txt', import.meta.url)))) : null;
+  const station = createStation(fileURLToPath(new URL('./data/station.db', import.meta.url)), undefined, undefined, names?.has);
   let wall = Date.now(), steady = performance.now();
   const tick = () => {
     const jump = Math.round((Date.now() - wall - (performance.now() - steady)) / 1000);
@@ -465,5 +533,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const puzzles = readGames('puzzles.json');
   const { exercises } = readGames('exercises.json');
   // Without a public name this is somebody's own PC, so show every lock for checking.
-  createServer(station, { proxies: parseProxies(PROXIES), hosts: parseHosts(HOSTNAMES), puzzles, exercises, powBits, share, review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
+  createServer(station, { proxies: parseProxies(PROXIES), hosts: parseHosts(HOSTNAMES), puzzles, exercises, powBits, share, names, review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
 }

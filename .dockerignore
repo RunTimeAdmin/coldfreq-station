@@ -3,9 +3,12 @@
 !package-lock.json
 !server.js
 !limits.js
+!names.js
+!burns.js
 !src
 !public
 !puzzles/puzzles.json
 !puzzles/exercises.json
 !deploy/keys.js
 !deploy/roster.js
+!deploy/names.js

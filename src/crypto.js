@@ -1,6 +1,8 @@
 // Message format. Every packet on air is exactly PACKET_SIZE bytes:
 //   X-Wing ciphertext (1120) | ChaCha20-Poly1305 of [length u16][text][zero padding] (TEXT_MAX + 2 + 16)
 // The top bit of the length means the last PROOF_SIZE bytes of padding hold a proof from codeword.js.
+// The SIGNER_SIZE bytes before that can hold one from signer.js. They're zeros otherwise. There's no flag for it, because
+// pages from before it would take one for a damaged packet. They ignore the padding, and show the message without the sender.
 // X-Wing (ML-KEM-768 + X25519) makes a fresh secret per packet, so the nonce can be fixed.
 import { ml_kem768_x25519 as kem } from '@noble/post-quantum/hybrid.js';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
@@ -8,6 +10,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 
 export const TEXT_MAX = 1000; // bytes of UTF-8, not characters
 export const PROOF_SIZE = 20;
+export const SIGNER_SIZE = 33;
 export const PUBLIC_KEY_SIZE = 1216;
 export const SEED_SIZE = 32;
 export const SLOT_SECONDS = 30;
@@ -72,14 +75,15 @@ export function toBase32(bytes, chars) {
 
 export const textSize = (text) => new TextEncoder().encode(text).length;
 
-// makeProof, if given, gets the encoded text and returns PROOF_SIZE bytes.
-export function seal(publicKey, text, makeProof) {
+// makeProof and makeSigner, if given, get the encoded text and return PROOF_SIZE and SIGNER_SIZE bytes.
+export function seal(publicKey, text, makeProof, makeSigner) {
   const body = new TextEncoder().encode(text);
-  if (body.length > TEXT_MAX - (makeProof ? PROOF_SIZE : 0)) throw new Error('Message is too long');
+  if (body.length > TEXT_MAX - (makeProof ? PROOF_SIZE : 0) - (makeSigner ? SIGNER_SIZE : 0)) throw new Error('Message is too long');
   const plain = new Uint8Array(TEXT_MAX + 2);
   new DataView(plain.buffer).setUint16(0, body.length | (makeProof ? HAS_PROOF : 0));
   plain.set(body, 2);
   if (makeProof) plain.set(makeProof(body), plain.length - PROOF_SIZE);
+  if (makeSigner) plain.set(makeSigner(body), plain.length - (makeProof ? PROOF_SIZE : 0) - SIGNER_SIZE);
   const { cipherText, sharedSecret } = kem.encapsulate(publicKey);
   const packet = new Uint8Array(PACKET_SIZE);
   packet.set(cipherText);
@@ -87,7 +91,7 @@ export function seal(publicKey, text, makeProof) {
   return packet;
 }
 
-// Returns { text, body, proof }, or null when the packet is for someone else. Both look the same from outside.
+// Returns { text, body, proof, signer }, or null when the packet is for someone else. Both look the same from outside.
 export function open(secretKey, packet) {
   if (packet.length !== PACKET_SIZE) return null;
   try {
@@ -98,7 +102,9 @@ export function open(secretKey, packet) {
     const proof = head16 & HAS_PROOF ? plain.slice(-PROOF_SIZE) : null;
     if (size > TEXT_MAX - (proof ? PROOF_SIZE : 0)) return null;
     const body = plain.slice(2, 2 + size);
-    return { text: new TextDecoder().decode(body), body, proof };
+    const end = plain.length - (proof ? PROOF_SIZE : 0);
+    const last = end - SIGNER_SIZE >= 2 + size ? plain.slice(end - SIGNER_SIZE, end) : [];
+    return { text: new TextDecoder().decode(body), body, proof, signer: last.some(Boolean) ? last : null };
   } catch {
     return null;
   }

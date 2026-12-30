@@ -8,6 +8,9 @@ import { startPuzzle } from './puzzle-view.js';
 import { startExercise } from './exercise-view.js';
 import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
+import { checkSigner, claimedSigner, makeSigner } from './signer.js';
+import { TABLE_MAX, cleanName, readTable } from './names.js';
+import { startNames } from './names-view.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
 import { BACKUP_MAX, makeBackup, openBackup } from './backup.js';
 import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVoice, setVolume, startRadio, stopRadio } from './audio.js';
@@ -20,6 +23,7 @@ const INTRO_EVERY = 10; // slots
 const KEY_BLOCK_BYTES = 2e6;
 const KEY_BLOCKS_MAX = 40;
 const CLOCK_SLACK = 5 * 60_000;
+const NAMES_EVERY = 10 * 60_000;
 // Holds the locked vault and the last slot checked. Nothing readable goes in here.
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(`ns-${k}`)); } catch { return null; } },
@@ -37,8 +41,10 @@ let pending = null;    // { seed, inbox, erased, contacts } waiting for a passph
 let justLocked = false; // the page reloaded because of the Lock now button
 let found = false;     // the scan opened a message that isn't in the vault yet
 let rescan = null;     // slot to look back to after unlocking or restoring
-let opened = []; // [{ slot, id, text, from }], where from is a proven call sign
-let contacts = [];     // [{ name, sign, code, key }], where code is a key made from a code word and key is their public key, both optional
+let opened = []; // [{ slot, id, text, from, by, nick, sig }]. from is a call sign proven by code word, by is one proven by its key, nick is its name back then, and sig is a proof not checked yet
+let names = null;      // the station's vanity names, from readTable(), or null if it has none
+let namesAt = 0;       // when to ask for them again, by performance.now()
+let contacts = [];     // [{ name, sign, code, key, nick }], where code is a key made from a code word, key is their public key and nick is their vanity name, all optional
 let erased = []; // [{ slot, id }], kept for good. Anyone who recorded a broadcast can send it again after the station forgets it.
 let erasedIds = new Set(), erasedFrom = erased; // the same ids, for looking up
 let onAir = null;      // { slot, groups, mine, silent, raw }, where mine means the one read aloud and silent means another in the same slot
@@ -95,6 +101,19 @@ async function fetchFeed(since) {
   const res = await call(`/api/broadcasts?since=${since}`);
   if (!res.ok) throw new Error('feed');
   return readFeed(await readBytes(res, FEED_MAX));
+}
+
+// On a timer, never because of a message, or the station would learn that one had come.
+async function updateNames() {
+  if (performance.now() < namesAt) return;
+  namesAt = performance.now() + NAMES_EVERY;
+  try {
+    const res = await call(`/api/names?have=${names?.tag ?? ''}`);
+    if (res.status === 200) names = readTable(await readBytes(res, TABLE_MAX));
+    else if (res.status === 404) names = null;
+    if (me) pinNames();
+    drawNames();
+  } catch { /* the old table is still good, and we ask again next time */ }
 }
 
 // Multi-worker parallel decryption & PoW pool (falls back to main thread if unavailable).
@@ -196,15 +215,35 @@ function receive(slot, packet, got) {
   if (erasedFrom !== erased) { erasedFrom = erased; erasedIds = new Set(erased.map((m) => m.id)); }
   const seen = erasedIds.has(id) || opened.some((m) => m.id === id);
   if (mine && !seen) {
-    const { text, body, proof } = got;
+    const { text, body, proof, signer } = got;
     // Going by our own clock too, or a station that turned its clock back could pass off an old message as new.
     const inDate = slot > Date.now() / 1000 / c.SLOT_SECONDS - KEEP - LOG_ROWS;
     const from = proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
-    opened = [{ slot, id, text, ...(from && { from }) }, ...opened].sort((a, b) => b.slot - a.slot);
+    opened = [{ slot, id, text, ...(from && { from }), ...(signer && inDate && { sig: hex(signer) }) }, ...opened].sort((a, b) => b.slot - a.slot);
     found = true;
     unseen.add(id);
   }
   return mine;
+}
+
+// Checks who signed new messages. It takes a few milliseconds each, so it waits until the next request has its time, or the station could
+// tell that a signed one had come. A proof from someone we have no key for is kept for a day, in case their name is newer than our table.
+function checkSigners() {
+  if (!me || !opened.some((m) => m.sig)) return;
+  let changed = false;
+  opened = opened.map((m) => {
+    if (!m.sig) return m;
+    const { sig, ...rest } = m;
+    const block = unhex(sig);
+    const by = claimedSigner(block);
+    const theirKey = knownKey(by);
+    if (!theirKey && m.slot > slotNow() - KEEP) return m;
+    changed = true;
+    if (!theirKey || !checkSigner(block, me.seed, me.publicKey, theirKey, m.slot, new TextEncoder().encode(m.text))) return rest;
+    const nick = names?.bySign.get(by)?.name;
+    return { ...rest, by, ...(nick && { nick }) };
+  });
+  if (changed && !found) saveVault();
 }
 
 // Call this only once a scan is over, after trying to save what it found. The next unlock tells the station where we got to,
@@ -224,6 +263,8 @@ function drawWait() {
 async function update() {
   if (loading || performance.now() < retryAt) return;
   loading = true;
+  const asked = updateNames();
+  if (me && !names) await asked; // the proofs need the table. Otherwise a slow reply must not hold up the broadcasts.
   let rested = performance.now();
   try {
     if (rescan !== null) { last = rescan; rescan = null; unsure = true; }
@@ -267,6 +308,7 @@ async function update() {
   // or a bad station could send one packet and tell from our next request whether it was ours.
   drawLog();
   drawWait();
+  checkSigners();
   drawInbox();
   if (found && me) found = !saveVault();
   saveProgress();
@@ -378,9 +420,15 @@ function drawLog() {
   }));
 }
 
-function senderOf({ from }) {
+function senderOf({ from, by, nick }) {
   // Don't mention a proof that failed. A stranger can add a fake one to sound believable.
-  if (!from) return 'Not proven. Anyone could have sent this.';
+  if (!from && !by) return 'Not proven. Anyone could have sent this.';
+  if (!from) {
+    // The key proves the call sign. The name is what the station's table said, so the call sign is always shown with it.
+    if (nick && otherContact(nick, by)) return `Careful: this ${nick} isn't your contact ${otherContact(nick, by).name}. It came from call sign ${by}`;
+    const contact = contacts.find((x) => x.sign === by)?.name;
+    return `From ${nick ?? contact ?? 'call sign'}${nick && contact && contact.toUpperCase() !== nick ? `, your contact ${contact}` : ''}${nick || contact ? ', ' : ' '}${by}`;
+  }
   const name = contacts.find((x) => x.sign === from)?.name;
   return `Proven by code word: ${name ?? `a contact you removed, ${from}`}`;
 }
@@ -594,7 +642,7 @@ function drawInbox() {
     }
     li.append(
       // Above the words, which get their own box so they can't pass for another entry.
-      Object.assign(document.createElement('p'), { className: m.from ? 'from proven' : 'from', textContent: senderOf(m) }),
+      Object.assign(document.createElement('p'), { className: m.from || (m.by && !(m.nick && otherContact(m.nick, m.by))) ? 'from proven' : 'from', textContent: senderOf(m) }),
       bodyEl,
       erase,
       Object.assign(document.createElement('time'), { dateTime: when.toISOString(), textContent: `Aired ${when.toLocaleString()}` }),
@@ -627,6 +675,7 @@ function useSeed(seed) {
   $('self').hidden = false;
   if ($('self2')) $('self2').hidden = false;
   drawContacts();
+  drawNames();
   $('sign').textContent = me.sign;
   drawAlerts();
 }
@@ -710,6 +759,7 @@ $('unlock').onsubmit = async (e) => {
     useSeed(readRecoveryKey(found.data.seed).seed);
     moveFocus($('sign-title'), $('unlock'));
     keepKeys(invited);
+    pinNames();
     rescan = Math.max(slotNow() - KEEP, Math.min(store.get('checked') ?? 0, slotNow() - LOG_ROWS));
     drawInbox();
   } catch {
@@ -763,6 +813,7 @@ $('restore-file').onsubmit = async (e) => {
   useSeed(readRecoveryKey(got.data.seed).seed);
   moveFocus($('sign-title'), $('restore-file'));
   keepKeys(invited);
+  pinNames();
   rescan = slotNow() - KEEP; // look through everything the station still has
   drawInbox();
   if (await register()) note('sign-note', 'Welcome back. Your contacts and saved messages came with you.');
@@ -869,9 +920,55 @@ function setTo(sign) {
   drawContacts();
 }
 
+// A contact who had this name, or is saved under it, with another call sign. Someone else could have claimed it, or the station could be lying.
+const otherContact = (name, sign) => contacts.find((x) => (x.nick === name || x.name.toUpperCase() === name) && x.sign !== sign);
+// Remembers each contact's vanity name the first time we see it, whatever they're saved as.
+function pinNames() {
+  const nickOf = (x) => names?.bySign.get(x.sign)?.name;
+  if (!contacts.some((x) => !x.nick && nickOf(x))) return;
+  contacts = contacts.map((x) => (!x.nick && nickOf(x) ? { ...x, nick: nickOf(x) } : x));
+  saveVault();
+}
+
+// The call sign someone typed, or the one their name stands for. Null if it's neither, or if the name clashes with a contact.
+function signOf(typed) {
+  const sign = c.normalizeCallSign(typed);
+  if (sign) return sign;
+  const found = names?.byName.get(cleanName(typed));
+  return found && !otherContact(found.name, found.sign) ? found.sign : null;
+}
+function whoIs(typed) {
+  const found = names?.byName.get(cleanName(typed)) ?? names?.bySign.get(c.normalizeCallSign(typed));
+  if (!found) return '';
+  if (otherContact(found.name, found.sign)) return `Your contact ${otherContact(found.name, found.sign).name} has a different call sign from the ${found.name} on this station, so nothing will be sent to that name. Pick your contact from the list, or type the call sign.`;
+  return contacts.some((x) => x.sign === found.sign) ? `${found.name} is ${found.sign}.` : `${found.name} is ${found.sign}. The first time, check that call sign with them some other way.`;
+}
+
+const myName = () => names?.bySign.get(me?.sign)?.name;
+const signing = () => Boolean(myName() && !isTwoPerson() && $('sign-as').checked);
+const nameBox = startNames({ $, call, getMe: () => me, myName, claimed: async () => { namesAt = 0; await updateNames(); } });
+function drawNames() {
+  $('name-box').hidden = !me || !names;
+  $('sign-as-row').hidden = !myName() || isTwoPerson();
+  $('sign-as-name').textContent = myName() ?? '';
+  nameBox.draw();
+  drawContacts();
+}
+
+function drawTo2() {
+  const who = whoIs($('to2').value);
+  if ($('to2-who').textContent !== who) $('to2-who').textContent = who;
+  $('to2-who').hidden = !who;
+}
+$('to2').oninput = drawTo2;
+
 // Marks the chosen contact, and offers to save a call sign that isn't saved yet.
 function drawContacts() {
-  const to = c.normalizeCallSign($('to').value);
+  const to = signOf($('to').value);
+  const who = whoIs($('to').value);
+  if ($('to-who').textContent !== who) $('to-who').textContent = who;
+  $('to-who').hidden = !who;
+  drawTo2();
   $('contacts-box').hidden = !contacts.length;
   $('contacts').replaceChildren(...contacts.map(({ name, sign }) => {
     const li = document.createElement('li');
@@ -946,20 +1043,21 @@ $('to').oninput = drawContacts;
 $('save-contact').onsubmit = (e) => {
   e.preventDefault();
   const name = $('name').value.normalize('NFKC').trim();
-  const sign = c.normalizeCallSign($('to').value);
+  const sign = signOf($('to').value);
   if (!name || !sign || !me) return;
   // Two contacts that look the same is how a message goes to the wrong person.
   if (contacts.some((x) => x.name.toLowerCase() === name.toLowerCase())) return note('send-note', `You already have a contact called ${name}. Pick another name.`);
   $('name').value = '';
-  const key = invited.get(sign);
-  changeContacts([...contacts, { name, sign, ...(key && { key: hex(key) }) }].sort((a, b) => a.name.localeCompare(b.name)), `${name} saved.`);
+  const key = invited.get(sign) ?? names?.bySign.get(sign)?.key;
+  const nick = names?.bySign.get(sign)?.name;
+  changeContacts([...contacts, { name, sign, ...(key && { key: hex(key) }), ...(nick && { nick }) }].sort((a, b) => a.name.localeCompare(b.name)), `${name} saved.`);
 };
 
 const invited = new Map(); // call sign -> key, from invite links opened on this page
 const knownKey = (sign) => {
   if (sign === me?.sign) return me.publicKey;
   const saved = contacts.find((x) => x.sign === sign)?.key;
-  return saved ? unhex(saved) : invited.get(sign) ?? null;
+  return saved ? unhex(saved) : invited.get(sign) ?? names?.bySign.get(sign)?.key ?? null;
 };
 // Keeps keys for contacts saved without one, so the station's list isn't needed to reach them again.
 function keepKeys(keys) {
@@ -986,7 +1084,7 @@ window.addEventListener('hashchange', readInvite); // a link opened while the pa
 const isTwoPerson = () => Boolean($('two-person-toggle')?.checked);
 const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
 const left = () => {
-  const budget = isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(c.normalizeCallSign($('to').value)) ? c.PROOF_SIZE : 0);
+  const budget = isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
   return budget - c.textSize($('text').value);
 };
 $('text').oninput = () => {
@@ -994,22 +1092,24 @@ $('text').oninput = () => {
   $('count').classList.toggle('over', left() < 0);
 };
 $('self').onclick = () => { setTo(me.sign); $('text').focus(); };
-if ($('self2')) $('self2').onclick = () => { $('to2').value = me.sign; $('text').focus(); };
+if ($('self2')) $('self2').onclick = () => { $('to2').value = me.sign; drawTo2(); $('text').focus(); };
 if ($('two-person-toggle')) {
   $('two-person-toggle').onchange = () => {
     const on = isTwoPerson();
     $('to2-row').hidden = !on;
     $('to2').required = on;
     $('to-label').textContent = on ? 'Officer A call sign (first key half)' : 'Their call sign';
-    $('text').oninput();
+    drawNames();
   };
 }
 
 // Seals to a key nobody has when we have none, and does the same work either way, so the station can't time which it was.
-function sealTo(key, text, makeProof) {
+function sealTo(key, text, makeProof, sign) {
   const spare = c.keysFromSeed(c.newSeed()).publicKey;
-  return c.seal(key ?? spare, text, makeProof);
+  const to = key ?? spare;
+  return c.seal(to, text, makeProof, sign && ((body) => sign(to, body)));
 }
+$('sign-as').onchange = () => $('text').oninput();
 
 // The station's call sign list, in blocks. It's kept until the page closes, so sending again only downloads the blocks that changed.
 // We always take every block that did, whoever the message is for.
@@ -1038,16 +1138,17 @@ const TOO_FAST = 'Too much has come from your network in a short time. Your mess
 $('send').onsubmit = async (e) => {
   e.preventDefault();
   const twoP = isTwoPerson();
-  const to = c.normalizeCallSign($('to').value);
-  const to2 = twoP ? c.normalizeCallSign($('to2').value) : null;
+  const to = signOf($('to').value);
+  const to2 = twoP ? signOf($('to2').value) : null;
   const typed = $('text').value;
   const text = typed.trim();
   // Anything typed while this was sending stays.
   const clearText = () => { if ($('text').value === typed) $('text').value = ''; $('text').oninput(); };
   const code = twoP ? null : codeOf(to);
   const from = me?.sign;
-  if (!to) return note('send-note', 'A call sign has 20 letters and numbers. Check it and try again.');
-  if (twoP && !to2) return note('send-note', 'Officer B needs a valid 20-character call sign.');
+  const as = signing() ? { name: myName(), seed: me.seed.slice(), key: me.publicKey } : null; // a copy, since Lock now wipes the seed
+  if (!to) return note('send-note', names && cleanName($('to').value) ? whoIs($('to').value) || "Nobody on this station has that name. Check the spelling, or use their call sign." : 'A call sign has 20 letters and numbers. Check it and try again.');
+  if (twoP && !to2) return note('send-note', whoIs($('to2').value) || 'Officer B needs a valid 20-character call sign.');
   if (!text) return note('send-note', 'Write something first.');
   if (left() < 0) return note('send-note', 'That message is too long.');
   const waiting = () => (wait ? ` The station is busy, so it could take ${wait}.` : '');
@@ -1113,7 +1214,8 @@ $('send').onsubmit = async (e) => {
     }
     // Proofs use this device's clock. The station could set its own ahead and air the message days later.
     note('send-note', 'Solving anti-flood stamp and locking packet');
-    const packet = sealTo(key, text, code && ((body) => prove(unhex(code), from, to, Math.floor(Date.now() / 1000 / c.SLOT_SECONDS), body)));
+    const sentSlot = Math.floor(Date.now() / 1000 / c.SLOT_SECONDS);
+    const packet = sealTo(key, text, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
     const id = hex(c.fingerprint(packet));
     sent.add(id);
     const { status } = await postPacket(packet);
@@ -1127,10 +1229,11 @@ $('send').onsubmit = async (e) => {
     }
     keepKeys(new Map([[to, key]]));
     clearText();
-    note('send-note', `Your freq is locked${code ? ' with your proof' : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.`);
+    note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.`);
   } catch {
     note('send-note', "That didn't reach the station. Your message is still here, so try again.");
   } finally {
+    as?.seed.fill(0);
     $('send-button').disabled = false;
   }
 };

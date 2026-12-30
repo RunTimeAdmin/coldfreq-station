@@ -15,11 +15,11 @@ FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968d
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/public ./public
-COPY package.json server.js limits.js ./
+COPY package.json server.js limits.js names.js burns.js ./
 COPY src ./src
 COPY --from=games puzzles.json exercises.json ./puzzles/
-COPY deploy/keys.js deploy/roster.js ./deploy/
+COPY deploy/keys.js deploy/roster.js deploy/names.js ./deploy/
 # A new volume mounted here takes this owner.
-RUN mkdir data && chown node:node data
+RUN mkdir data names-data && chown node:node data names-data
 USER node
 CMD ["node", "--disable-warning=ExperimentalWarning", "server.js"]

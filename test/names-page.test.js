@@ -1,0 +1,73 @@
+// Vanity names on the page: who a message says it's from, and what happens when a name moves.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../src/crypto.js';
+import { packSlot } from '../src/feed.js';
+import { packTable } from '../src/names.js';
+import { makeSigner } from '../src/signer.js';
+import { closeVault, newLock, openVault } from '../src/vault.js';
+import { seedText } from '../src/recovery.js';
+import { openPage } from './fake-page.js';
+
+const PASS = 'four random words here';
+const lock = await newLock(PASS);
+const person = () => { const seed = c.newSeed(); const keys = c.keysFromSeed(seed); return { seed, ...keys, sign: c.callSign(keys.publicKey) }; };
+const [me, owl, thief] = [person(), person(), person()];
+const slotNow = () => Math.floor(Date.now() / 30_000);
+const until = async (done) => { for (let i = 0; !done(); i++) { assert.ok(i < 400, 'took too long'); await new Promise((r) => setTimeout(r, 20)); } };
+const browser = (contacts = []) => new Map([['ns-vault', JSON.stringify(closeVault(lock, { seed: seedText(me.seed), inbox: [], erased: [], contacts }))], ['ns-checked', String(slotNow() - 20)]]);
+const signed = (from) => c.seal(me.publicKey, 'hoot', null, (body) => makeSigner(from.seed, from.publicKey, me.publicKey, slotNow(), body));
+const station = (table, packet) => ({ path, since }) => {
+  if (path === '/api/names') return table() ? { body: packTable(table()) } : { status: 404 };
+  if (path === '/api/broadcasts') return { body: packet && since < slotNow() - 1 ? packSlot(slotNow() - 1, [packet]) : new Uint8Array(0) };
+  return { status: 204 };
+};
+const unlock = async (page) => { page.$('unlock-pass').value = PASS; await page.$('unlock').submit(); };
+const NIGHTOWL = (who) => [{ name: 'NIGHTOWL', key: who.publicKey }];
+
+test('a signed message shows the name and call sign, and an unknown signer is checked again once the table has them', async () => {
+  let table = NIGHTOWL(owl);
+  const storage = browser();
+  let page = await openPage(storage, station(() => table, signed(owl)));
+  await unlock(page);
+  await until(() => page.$('inbox').textContent.includes(`From NIGHTOWL, ${owl.sign}`));
+  page.close();
+  table = [];
+  const other = browser();
+  page = await openPage(other, station(() => table, signed(owl)));
+  await unlock(page);
+  await until(() => page.$('inbox').textContent.includes('hoot'));
+  assert.match(page.$('inbox').textContent, /Not proven/);
+  await until(() => other.has('ns-checked') && Number(other.get('ns-checked')) >= slotNow() - 1);
+  page.close();
+  const saved = (await openVault(PASS, JSON.parse(other.get('ns-vault')))).data.inbox;
+  assert.equal(saved.length, 1);
+  table = NIGHTOWL(owl);
+  page = await openPage(other, station(() => table));
+  await unlock(page);
+  await until(() => page.$('inbox').textContent.includes('From NIGHTOWL'));
+  page.close();
+});
+
+test('a name that moves is refused, whatever the contact is saved as', async () => {
+  const storage = browser([{ name: 'Dave', sign: owl.sign }]);
+  let page = await openPage(storage, station(() => NIGHTOWL(owl)));
+  await unlock(page);
+  page.$('to').value = 'nightowl';
+  page.$('to').oninput();
+  assert.ok(page.$('to-who').textContent.includes(owl.sign));
+  page.close();
+  page = await openPage(storage, station(() => NIGHTOWL(thief), signed(thief)));
+  await unlock(page);
+  await until(() => /Careful/.test(page.$('inbox').textContent));
+  assert.match(page.$('inbox').textContent, /isn't your contact Dave/);
+  page.$('to').value = 'nightowl';
+  page.$('text').value = 'secret';
+  await page.$('send').submit();
+  assert.match(page.$('send-note').textContent, /Your contact Dave has a different call sign/);
+  assert.ok(!page.requests.some((r) => r.path === '/api/send'));
+  page.$('to2').value = 'nightowl';
+  page.$('to2').oninput();
+  assert.match(page.$('to2-who').textContent, /Dave/);
+  page.close();
+});
