@@ -118,6 +118,9 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     cursor: () => q.get.get('cursor')?.v ?? null,
     // usd is null when there's no price to trust.
     setPrice: (usd, now) => { q.set.run('price', JSON.stringify({ usd, at: now })); },
+    // The last hour of prices, kept so a restart doesn't put names on hold.
+    samples: () => JSON.parse(q.get.get('samples')?.v ?? '[]'),
+    setSamples: (list) => { q.set.run('samples', JSON.stringify(list)); },
     // Only after a full read of the chain, so an order isn't dropped while its burn is still unread.
     prune: (now) => { q.prune.run(now - ORDERS_KEPT); },
     // The proof that the claim comes from this call sign's owner is checked in server.js. Returns null, or why not.

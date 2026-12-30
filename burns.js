@@ -75,14 +75,15 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
   return { read: fresh.length, matched };
 }
 
-export function createPricer() {
-  let samples = []; // { at, usd }
+// samples is the last hour of { at, usd }, and save gets the new list each time.
+export function createPricer(samples = [], save = () => {}) {
   // Returns the price to use, or null.
   return (prices, now) => {
     const good = prices.map(Number).filter((p) => Number.isFinite(p) && p > 0);
     if (good.length < 2 || Math.max(...good) / Math.min(...good) - 1 > APART) return null;
     const usd = good.reduce((a, b) => a + b) / good.length;
-    samples = [...samples.filter((s) => s.at > now - HOUR), { at: now, usd }];
+    samples = [...samples.filter((s) => s.at > now - HOUR && s.at < now), { at: now, usd }];
+    save(samples);
     if (samples.length < SAMPLES_MIN) return null;
     const middle = samples.map((s) => s.usd).sort((a, b) => a - b)[Math.floor(samples.length / 2)];
     const tokens = NAME_USD / middle;
@@ -98,7 +99,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const address = process.env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com';
   if (!URL.canParse(address)) throw new Error("SOLANA_RPC isn't a web address"); // said here, since fetch would print it, key and all
   const rpc = solana(address);
-  const pricer = createPricer();
+  const pricer = createPricer(names.samples(), names.setSamples);
   // Two loops, so a slow chain can't make the price go stale.
   const loop = async (work) => {
     for (;;) {

@@ -187,6 +187,19 @@ test('the price needs two sources that agree, an hour of history and no sudden j
   assert.equal(last, null, 'a name would cost billions of tokens');
 });
 
+test('a restart keeps the last hour of prices, and never one from before that or from the future', () => {
+  const now = Date.now(), p = 0.0000025, names = createNames(':memory:');
+  let price = createPricer(names.samples(), names.setSamples);
+  for (let i = 0; i < 25; i++) price([p, p], now + i * 60_000);
+  price = createPricer(names.samples(), names.setSamples);
+  assert.equal(price([p, p], now + 27 * 60_000), p);
+  price = createPricer(names.samples(), names.setSamples);
+  assert.equal(price([p, p], now + 3 * HOUR), null, 'off for hours, so it starts over');
+  price = createPricer(Array.from({ length: 30 }, () => ({ at: now + HOUR, usd: p })));
+  assert.equal(price([p, p], now), null, 'the clock moved back');
+  names.close();
+});
+
 test('a named key keeps its place when the list is full', () => {
   const s = createStation(':memory:', undefined, 3, (sign) => sign === ann.sign);
   s.register(ann.publicKey);
