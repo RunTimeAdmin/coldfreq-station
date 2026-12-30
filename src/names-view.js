@@ -14,7 +14,8 @@ const WHY = {
 };
 
 // getMe returns the unlocked call sign or null, myName its nickname or undefined. claimed runs after a claim worked.
-export function startNames({ $, call, getMe, myName, claimed }) {
+// sells is false in the extension, where a burn made on the website can be claimed but the payment steps are left out.
+export function startNames({ $, call, getMe, myName, claimed, sells }) {
   let state = null; // the station's last answer
   let timer = null;
   let busy = false;
@@ -29,6 +30,13 @@ export function startNames({ $, call, getMe, myName, claimed }) {
     $('name-want').hidden = Boolean(name);
     if (name) return;
     const at = state?.state;
+    if (!sells) {
+      $('name-pay').hidden = at === 'paid'; // says how to get one on the website
+      $('name-paid').hidden = $('name-ask').hidden = at !== 'paid';
+      $('name-button').textContent = 'Claim it';
+      $('name-button').disabled = busy;
+      return;
+    }
     $('name-pay').hidden = at !== 'waiting';
     $('name-paid').hidden = at !== 'paid';
     $('name-price').textContent = at !== 'none' || !state ? '' : state.tokens ? `Right now that's about ${state.tokens.toLocaleString('en-US')} COLDFREQ. The exact amount comes next.` : "New names are on hold while the station checks the price. That can take 20 minutes. You can leave this open, and it will change by itself.";
@@ -76,7 +84,7 @@ export function startNames({ $, call, getMe, myName, claimed }) {
     e.preventDefault();
     const name = cleanName($('name-pick').value);
     if (!name) return note(`A name has ${NAME_MIN} to ${NAME_MAX} letters, A to Z, with no numbers or spaces.`);
-    if (busy || !getMe() || !state) return;
+    if (busy || !getMe() || !state || (!sells && state.state !== 'paid')) return;
     if (state.state === 'paid' && !confirm(`Claim ${name}? It can't be changed, moved or sold, and everyone can see which call sign it belongs to.`)) return;
     busy = true;
     draw();
@@ -102,9 +110,11 @@ export function startNames({ $, call, getMe, myName, claimed }) {
   const copy = (id, text, what) => { $(id).onclick = async () => {
     try { await navigator.clipboard.writeText(text()); note(`${what} copied.`); } catch { note("Couldn't copy. Select it and copy it by hand."); }
   }; };
-  copy('name-copy-amount', () => $('name-amount').textContent, 'Amount');
-  copy('name-copy-address', () => BURN_ADDRESS, 'Address');
-  $('name-address').textContent = BURN_ADDRESS;
+  if (sells) {
+    copy('name-copy-amount', () => $('name-amount').textContent, 'Amount');
+    copy('name-copy-address', () => BURN_ADDRESS, 'Address');
+    $('name-address').textContent = BURN_ADDRESS;
+  }
 
   $('name-box').ontoggle = () => {
     clearInterval(timer);
