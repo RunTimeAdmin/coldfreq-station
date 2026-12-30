@@ -47,6 +47,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     prune: 'DELETE FROM orders WHERE at < ?',
     isPaid: 'SELECT 1 FROM paid WHERE code = ?',
     pay: 'INSERT OR IGNORE INTO paid VALUES (?)',
+    allPaid: 'SELECT code FROM paid',
     spend: 'DELETE FROM paid WHERE code = ?',
     get: 'SELECT v FROM state WHERE k = ?',
     set: 'INSERT INTO state VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v',
@@ -140,8 +141,9 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     }),
     // For putting a saved table back. Skips a name or call sign that is already there.
     // A name removed since the copy was made stays removed.
-    restore: (entries, retired = []) => once(() => {
+    restore: (entries, retired = [], paid = []) => once(() => {
       for (const name of retired) q.retire.run(name);
+      for (const code of paid) q.pay.run(code);
       return entries.filter(({ name, sign }) => {
         if (problem(name) || q.all.all().some((r) => r.sign === sign)) return false;
         q.add.run(name, sign);
@@ -149,5 +151,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
       }).length;
     }),
     retired: () => q.retired.all().map((r) => r.name),
+    // Codes for burns that haven't been used on a name yet. We tell people to wait before claiming, so a backup has to keep these.
+    paid: () => q.allPaid.all().map((r) => r.code),
   };
 }

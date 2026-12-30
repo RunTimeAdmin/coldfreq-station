@@ -259,6 +259,9 @@ test('a removed name is gone for good, and a saved table can be put back', () =>
   const empty = createNames(':memory:');
   assert.equal(empty.restore(copy), 1);
   assert.equal(empty.restore(copy), 0);
+  empty.restore([], [], [codeHash('y')]);
+  assert.deepEqual(empty.paid(), [codeHash('y')]);
+  assert.equal(empty.claim('BOBCAT', bob.sign, codeHash('y')), null, 'a burn paid for before the backup can still be used');
   names.close(); empty.close();
 });
 

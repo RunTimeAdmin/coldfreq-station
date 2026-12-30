@@ -20,6 +20,6 @@ COPY src ./src
 COPY --from=games puzzles.json exercises.json ./puzzles/
 COPY deploy/keys.js deploy/roster.js deploy/names.js ./deploy/
 # A new volume mounted here takes this owner.
-RUN mkdir data && chown node:node data
+RUN mkdir data names-data && chown node:node data names-data
 USER node
 CMD ["node", "--disable-warning=ExperimentalWarning", "server.js"]
