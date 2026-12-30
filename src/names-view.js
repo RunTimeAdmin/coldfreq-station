@@ -49,7 +49,7 @@ export function startNames({ $, call, getMe, myName, claimed }) {
       if (!res.ok) throw new Error();
       const before = state?.state;
       state = await res.json();
-      if (before === 'waiting' && state.state === 'paid') note('Your burn arrived. Claim your name now, or come back whenever you like.');
+      if (before === 'waiting' && state.state === 'paid') note('Your burn arrived. Press Claim it to get your name.');
     } catch {
       note(TRY_LATER);
     }
