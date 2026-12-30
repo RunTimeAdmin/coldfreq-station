@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { NAMES_MAX, NAME_USD, ORDER_HOURS, skeleton } from './src/names.js';
 
 const HOUR = 3600_000;
-const ORDERS_MAX = 5000;
+const ORDERS_MAX = 50_000; // orders are free to make, so this is high enough that a few dozen networks can't use them all up
 const PRICE_AGE = 10 * 60_000; // an older price isn't used
 const ORDERS_KEPT = 2 * ORDER_HOURS * HOUR;
 const RESERVED = ['COLDFREQ', 'COLDFREAK', 'STATION', 'ADMIN', 'OPERATOR', 'SUPPORT', 'OFFICIAL', 'SECURITY', 'MODERATOR', 'RUNTIMEADMIN', 'SYSTEM', 'HELPDESK', 'ANONYMOUS', 'UNKNOWN', 'NOBODY', 'EVERYONE', 'YOURSELF', 'VERIFIED'];
@@ -31,6 +31,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     CREATE TABLE IF NOT EXISTS retired (name TEXT PRIMARY KEY) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS orders (units INTEGER PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS orders_code ON orders (code);
+    CREATE INDEX IF NOT EXISTS orders_at ON orders (at);
     CREATE TABLE IF NOT EXISTS paid (code TEXT PRIMARY KEY) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;`);
   const q = Object.fromEntries(Object.entries({

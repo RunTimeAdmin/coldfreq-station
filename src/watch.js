@@ -45,6 +45,7 @@ export async function check(station) {
         for (const packet of packets) if (open(secretKey, packet)) found = true;
         since = slot;
       }
+      if (!await watching()) break; // the page wiped the key while we were asking, so leave nothing behind
       await chrome.storage.session.set({ at: { since, found } });
       if (since === before || since >= latest) break;
     }

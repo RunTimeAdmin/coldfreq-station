@@ -83,6 +83,7 @@ test('wiping the key stops it, even in the middle of a check', async () => {
   s.during = stopWatch;
   await look();
   assert.deepEqual([s.shown.length, 'key' in s.memory, s.alarm, await watching()], [0, false, false, false]);
+  assert.equal('at' in s.memory, false, 'and nothing about what it found is left');
   await look();
   assert.equal(s.asked.length, 1, 'no key, no request');
   await startWatch(me.secretKey, now - 1);
