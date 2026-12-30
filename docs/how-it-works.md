@@ -63,6 +63,14 @@ Names are off unless `NAMES=on`. They also need `burns.js` running with the same
 
 The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. The locked text is always the same size, so one half can't open it or show how long the message is. These messages hold up to 685 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
 
+## Five words
+
+A freq can be locked to five random words instead of a call sign, for someone who doesn't have one. The browser picks them from a list of 2,048 (`src/words.js`), runs them through the same scrypt as the vault, and makes a key pair from the result. It seals an ordinary packet to that key. The reader's browser makes the same key from the words and tries it on the last 24 hours of packets, then on each new one. The words never go to the station, and sending makes the same requests as any other freq.
+
+Five words are 55 bits. Everyone has every packet, so anyone can try guesses for as long as they like, and because the reader has nothing but the words, the salt is the same for everyone. One guess tests every freq ever sent this way. Scrypt makes each guess use 128 MB, which still leaves about 36 quadrillion to try. A call sign's key is far stronger, so use one for anything that has to stay secret for years.
+
+Whoever has the words can read the freq, and can send another one to the same words, so these are never shown as proven.
+
 ## What the browser saves
 
 The key, contacts, opened messages and erased message ids are encrypted with XChaCha20-Poly1305 under a passphrase, using scrypt (N=2^17, r=8, p=1). The passphrase is needed on every page load and can't be reset. It can be changed by someone who knows the current one, but the key inside stays the same, so a copy of the browser's data taken earlier still opens with the old passphrase.
@@ -115,7 +123,7 @@ The station answers these requests:
 |---|---|
 | `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
 | `src/crypto.js` | Packet format, call signs, locking and opening |
-| `src/codeword.js`, `src/twoperson.js` | Code-word proofs and split messages |
+| `src/codeword.js`, `src/twoperson.js`, `src/words.js` | Code-word proofs, split messages, freqs locked to five words |
 | `names.js`, `burns.js`, `finish-burns.js`, `src/names.js`, `src/signer.js` | Vanity names, the burn and price reader, finishing burns, signed messages |
 | `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
 | `src/app.js`, `src/decrypt.worker.js` | The page, and the workers that try packets |

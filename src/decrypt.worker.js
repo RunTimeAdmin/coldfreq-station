@@ -18,7 +18,8 @@ self.onmessage = ({ data }) => {
   }
   if (data.type === 'open') {
     try {
-      const results = secretKey ? data.packets.map((p) => open(secretKey, p)) : data.packets.map(() => null);
+      const key = data.key ?? secretKey; // a key made from five words comes with each request
+      const results = key ? data.packets.map((p) => open(key, p)) : data.packets.map(() => null);
       self.postMessage({ id: data.id, results });
     } catch {
       self.postMessage({ id: data.id, results: null });

@@ -68,6 +68,7 @@ The last row is the weak spot of nearly every encrypted web app. The [browser ex
 ## More on the dial
 
 - **Code words.** Save the same one as a contact, and their messages are marked as proven. Without it, a message could be from anyone.
+- **Send by words.** For a friend with no call sign: tell them five words, and they can open that one freq.
 - **The two-person rule.** Split a message between two people, so neither can open it alone.
 - **LAB** takes a live packet apart byte by byte, and **1-click demo** locks and opens one in about five seconds. Both are handy for teaching.
 - **The weekly exercise.** Three ciphers in a row, with a public roster for anyone who finishes.

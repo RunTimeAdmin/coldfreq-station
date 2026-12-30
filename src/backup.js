@@ -29,8 +29,8 @@ function clean(data) {
   const names = new Set(), signs = new Set();
   return {
     seed: data.seed,
-    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, from, by, nick }) => ({
-      slot, id, text, ...(isText(from) && { from }),
+    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, words, from, by, nick }) => ({
+      slot, id, text, ...(words === true && { words }), ...(isText(from) && { from }),
       ...(isText(by) && normalizeCallSign(by) === by && { by, ...(isText(nick) && cleanName(nick) === nick && { nick }) }),
     })),
     erased: data.erased.filter(isMessage).map(({ slot, id }) => ({ slot, id })),

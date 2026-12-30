@@ -9,6 +9,7 @@ import { startExercise } from './exercise-view.js';
 import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { checkSigner, claimedSigner, makeSigner } from './signer.js';
+import { newWords, readWords, wordKeys } from './words.js';
 import { TABLE_MAX, cleanName, readTable } from './names.js';
 import { startNames } from './names-view.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
@@ -41,7 +42,8 @@ let pending = null;    // { seed, inbox, erased, contacts } waiting for a passph
 let justLocked = false; // the page reloaded because of the Lock now button
 let found = false;     // the scan opened a message that isn't in the vault yet
 let rescan = null;     // slot to look back to after unlocking or restoring
-let opened = []; // [{ slot, id, text, from, by, nick, sig }]. from is a call sign proven by code word, by is one proven by its key, nick is its name back then, and sig is a proof not checked yet
+let given = null;      // { secretKey, id }, the key from five words someone gave us, and the freq it opened
+let opened = []; // [{ slot, id, text, words, from, by, nick, sig }]. from is a call sign proven by code word, by is one proven by its key, nick is its name back then, sig is a proof not checked yet, and words means five words opened it
 let names = null;      // the station's vanity names, from readTable(), or null if it has none
 let namesAt = 0;       // when to ask for them again, by performance.now()
 let contacts = [];     // [{ name, sign, code, key, nick }], where code is a key made from a code word, key is their public key and nick is their vanity name, all optional
@@ -189,8 +191,9 @@ function stopWorkers() {
   workerPending.clear();
 }
 
-async function openPackets(packets) {
-  if (!me) return packets.map(() => null);
+// Tries our own key, or the one it's given.
+async function openPackets(packets, key) {
+  if (!key && !me) return packets.map(() => null);
   const pool = ensurePool();
   if (pool.length && packets.length > 0) {
     const workers = Math.min(pool.length, packets.length);
@@ -198,28 +201,31 @@ async function openPackets(packets) {
     const slices = [];
     for (let i = 0; i < workers; i++) {
       const part = packets.slice(i * chunk, (i + 1) * chunk);
-      if (part.length) slices.push(askWorker(pool[i], { type: 'open', packets: part }, 20_000));
+      if (part.length) slices.push(askWorker(pool[i], { type: 'open', packets: part, ...(key && { key }) }, 20_000));
     }
     const done = await Promise.all(slices);
     if (done.every(Array.isArray)) return done.flat();
   }
-  return packets.map((p) => c.open(me.secretKey, p));
+  return packets.map((p) => c.open(key ?? me.secretKey, p));
 }
 
 // Returns whether the packet was for us.
-function receive(slot, packet, got) {
+function receive(slot, packet, own, byWords) {
+  const got = own ?? byWords;
   const id = hex(c.fingerprint(packet));
   if (sent.delete(id)) note('send-note', `Your freq went out at ${clockTime(slot)} UTC.`);
   const mine = Boolean(got);
   // Looked up for every packet, so a long list takes the same time whether or not this one is ours.
   if (erasedFrom !== erased) { erasedFrom = erased; erasedIds = new Set(erased.map((m) => m.id)); }
+  if (!own && byWords && given) given.id = id;
   const seen = erasedIds.has(id) || opened.some((m) => m.id === id);
   if (mine && !seen) {
     const { text, body, proof, signer } = got;
     // Going by our own clock too, or a station that turned its clock back could pass off an old message as new.
     const inDate = slot > Date.now() / 1000 / c.SLOT_SECONDS - KEEP - LOG_ROWS;
-    const from = proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
-    opened = [{ slot, id, text, ...(from && { from }), ...(signer && inDate && { sig: hex(signer) }) }, ...opened].sort((a, b) => b.slot - a.slot);
+    const words = !own;
+    const from = !words && proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
+    opened = [{ slot, id, text, ...(words && { words }), ...(from && { from }), ...(!words && signer && inDate && { sig: hex(signer) }) }, ...opened].sort((a, b) => b.slot - a.slot);
     found = true;
     unseen.add(id);
   }
@@ -281,7 +287,9 @@ async function update() {
       const behind = slotNow() - last > 10;
       for (const { slot, packets } of batch) {
         const openedSlot = await openPackets(packets);
-        const mine = packets.map((packet, idx) => receive(slot, packet, openedSlot[idx]));
+        // Goes on after the words have opened something. Stopping would make our next request come sooner, and show which slot it was in.
+        const byWords = given ? await openPackets(packets, given.secretKey) : [];
+        const mine = packets.map((packet, idx) => receive(slot, packet, openedSlot[idx], byWords[idx]));
         // A day is thousands of tries. Hidden tabs only get a turn once a second, so they work longer each time.
         if (behind && performance.now() - rested > (document.hidden ? 500 : 25)) {
           const minutes = Math.ceil(((slotNow() - slot) * c.SLOT_SECONDS) / 60);
@@ -420,7 +428,8 @@ function drawLog() {
   }));
 }
 
-function senderOf({ from, by, nick }) {
+function senderOf({ words, from, by, nick }) {
+  if (words) return 'Opened with five words. Anyone who had them could have sent this.';
   // Don't mention a proof that failed. A stranger can add a fake one to sound believable.
   if (!from && !by) return 'Not proven. Anyone could have sent this.';
   if (!from) {
@@ -548,6 +557,7 @@ function drawInbox() {
   const active = document.activeElement; // read before anything is hidden, which would lose it
   const show = opened.filter((m) => !held(m.slot));
   shown = show.map((m) => m.id);
+  drawGiven();
   if (shown.filter((id) => unseen.delete(id)).length) alertAway();
   $('erase-all').hidden = show.length < 2;
   $('inbox-section').hidden = !show.length;
@@ -640,10 +650,12 @@ function drawInbox() {
     } else {
       bodyEl = Object.assign(document.createElement('p'), { className: 'words', textContent: m.text });
     }
+    const answer = m.words && ANSWER.exec(m.text)?.[1];
     li.append(
       // Above the words, which get their own box so they can't pass for another entry.
       Object.assign(document.createElement('p'), { className: m.from || (m.by && !(m.nick && otherContact(m.nick, m.by))) ? 'from proven' : 'from', textContent: senderOf(m) }),
       bodyEl,
+      ...(answer ? [answerButton(answer)] : []),
       erase,
       Object.assign(document.createElement('time'), { dateTime: when.toISOString(), textContent: `Aired ${when.toLocaleString()}` }),
     );
@@ -659,6 +671,57 @@ function drawInbox() {
   } else if (active === $('erase-all') && $('erase-all').hidden) $('sign-title').focus({ preventScroll: true });
   restoreInboxTyping(typing);
 }
+
+// ---- a freq opened with five words, for someone who may not have a call sign yet
+
+const answerLine = (sign) => `\n\nAnswer me at ${sign}`;
+const ANSWER = /\n\nAnswer me at ((?:[0-9A-Z]{4}-){4}[0-9A-Z]{4})$/;
+
+function answerButton(sign) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'answer', textContent: 'Answer' });
+  button.onclick = () => {
+    $('by-words').checked = false;
+    drawByWords();
+    setTo(sign);
+    $('text').focus();
+    note('send-note', me ? '' : "You don't have a call sign yet, so they can't write back unless you make one and put it in your message.");
+  };
+  return button;
+}
+
+function drawGiven() {
+  if (!given?.id || !shown.includes(given.id)) return;
+  $('given-next').hidden = Boolean(me);
+  if ($('given-note').textContent !== GIVEN_OPEN) note('given-note', GIVEN_OPEN);
+}
+const GIVEN_OPEN = "It's open, under Decoded for you.";
+
+$('given-open').onclick = () => {
+  $('given-box').open = true;
+  $('given-box').scrollIntoView({ block: 'center' });
+  $('given-words').focus({ preventScroll: true });
+};
+$('given-words').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('given').requestSubmit(); } };
+$('given').onsubmit = async (e) => {
+  e.preventDefault();
+  const { words, problem } = readWords($('given-words').value);
+  if (problem) return note('given-note', problem);
+  $('given-button').disabled = true;
+  note('given-note', 'Making the key from your words');
+  try {
+    given = { secretKey: (await wordKeys(words)).secretKey, id: null };
+  } catch {
+    return note('given-note', 'This browser ran out of memory. Close some tabs and try again.');
+  } finally {
+    $('given-button').disabled = false;
+  }
+  $('given-next').hidden = true;
+  rescan = Math.min(rescan ?? Infinity, slotNow() - KEEP);
+  note('given-note', "Looking through the last 24 hours. If it hasn't aired yet, it opens here when it does, so leave this page open. If nothing comes, check the words and their order with whoever gave them to you.");
+};
+
+// Messages the words opened before this browser had a call sign, or while it was locked, are saved with the rest.
+const withGiven = (inbox) => [...opened.filter((m) => m.words && !inbox.some((x) => x.id === m.id)), ...inbox].sort((a, b) => b.slot - a.slot);
 
 // ---- call sign
 
@@ -719,10 +782,12 @@ $('choose').onsubmit = async (e) => {
   const problem = passProblem(pass, $('pass-again').value);
   if (problem) return note('sign-note', problem);
   if (store.get('vault') && !confirm(REPLACES)) return;
+  $('given-next').hidden = true;
   $('choose-button').disabled = true;
   note('sign-note', 'Locking your key');
   try {
     const fresh = await newLock(pass);
+    pending.inbox = withGiven(pending.inbox);
     const data = { seed: seedText(pending.seed), inbox: pending.inbox, erased: pending.erased, contacts: [] };
     store.drop('checked'); // so a scan cut short by a reload starts over
     store.set('vault', closeVault(fresh, data));
@@ -755,7 +820,8 @@ $('unlock').onsubmit = async (e) => {
     if (!found) return note('sign-note', "That passphrase didn't work. Try again.");
     $('unlock').reset();
     lock = found.lock;
-    ({ inbox: opened, erased, contacts = [] } = found.data); // vaults from before contacts have none
+    ({ erased, contacts = [] } = found.data); // vaults from before contacts have none
+    opened = withGiven(found.data.inbox);
     useSeed(readRecoveryKey(found.data.seed).seed);
     moveFocus($('sign-title'), $('unlock'));
     keepKeys(invited);
@@ -801,7 +867,8 @@ $('restore-file').onsubmit = async (e) => {
     store.drop('checked'); // so a scan cut short by a reload starts over
     store.set('vault', closeVault(got.lock, got.data));
     lock = got.lock;
-    ({ inbox: opened, erased, contacts } = got.data);
+    ({ erased, contacts } = got.data);
+    opened = withGiven(got.data.inbox);
   } catch {
     return note('sign-note', "This browser couldn't open or save your backup, so nothing was changed. Free up some space or memory and try again.");
   } finally {
@@ -945,14 +1012,14 @@ function whoIs(typed) {
 }
 
 const myName = () => names?.bySign.get(me?.sign)?.name;
-const signing = () => Boolean(myName() && !isTwoPerson() && $('sign-as').checked);
+const signing = () => Boolean(myName() && !isTwoPerson() && !isByWords() && $('sign-as').checked);
 const nameBox = startNames({ $, call, sells: !STATION, getMe: () => me, myName, claimed: async () => { namesAt = 0; await updateNames(); } });
 $('names-link').onclick = () => { if (!$('name-box').hidden) $('name-box').open = true; };
 function drawNames() {
   $('names').hidden = $('names-link').hidden = !names;
   $('names-how').hidden = Boolean(me);
   $('name-box').hidden = !me || !names;
-  $('sign-as-row').hidden = !myName() || isTwoPerson();
+  $('sign-as-row').hidden = !myName() || isTwoPerson() || isByWords();
   $('sign-as-name').textContent = myName() ?? '';
   nameBox.draw();
   drawContacts();
@@ -967,12 +1034,14 @@ $('to2').oninput = drawTo2;
 
 // Marks the chosen contact, and offers to save a call sign that isn't saved yet.
 function drawContacts() {
-  const to = signOf($('to').value);
-  const who = whoIs($('to').value);
+  const typed = isByWords() ? '' : $('to').value;
+  const to = signOf(typed);
+  const who = whoIs(typed);
   if ($('to-who').textContent !== who) $('to-who').textContent = who;
   $('to-who').hidden = !who;
   drawTo2();
-  $('contacts-box').hidden = !contacts.length;
+  $('contacts-box').hidden = !contacts.length || isByWords();
+  $('answer-row').hidden = !me || !isByWords();
   $('contacts').replaceChildren(...contacts.map(({ name, sign }) => {
     const li = document.createElement('li');
     const pick = Object.assign(document.createElement('button'), { type: 'button', textContent: name, title: sign });
@@ -1085,9 +1154,11 @@ window.addEventListener('hashchange', readInvite); // a link opened while the pa
 // ---- sending
 
 const isTwoPerson = () => Boolean($('two-person-toggle')?.checked);
+const isByWords = () => $('by-words').checked;
+const answering = () => (me && isByWords() && $('answer-too').checked ? answerLine(me.sign) : '');
 const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
 const left = () => {
-  const budget = isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
+  const budget = isByWords() ? c.TEXT_MAX - answering().length : isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
   return budget - c.textSize($('text').value);
 };
 $('text').oninput = () => {
@@ -1096,6 +1167,20 @@ $('text').oninput = () => {
 };
 $('self').onclick = () => { setTo(me.sign); $('text').focus(); };
 if ($('self2')) $('self2').onclick = () => { $('to2').value = me.sign; drawTo2(); $('text').focus(); };
+function drawByWords() {
+  const on = isByWords();
+  if (on && isTwoPerson()) { $('two-person-toggle').checked = false; $('two-person-toggle').onchange(); }
+  $('two-person-row').hidden = $('to-row').hidden = $('to-label').hidden = on;
+  $('to').required = !on;
+  drawNames();
+}
+$('by-words').onchange = drawByWords;
+$('answer-too').onchange = () => $('text').oninput();
+$('hand-over-copy').onclick = async () => {
+  const text = `I sent you a freq. Go to ${new URL(STATION || location.origin).host}, press "I was given words" and type: ${$('hand-over-words').textContent}`;
+  try { await navigator.clipboard.writeText(text); note('send-note', 'Copied. Paste it to your friend.'); }
+  catch { note('send-note', "Couldn't copy. Select the words and copy them by hand."); }
+};
 if ($('two-person-toggle')) {
   $('two-person-toggle').onchange = () => {
     const on = isTwoPerson();
@@ -1141,7 +1226,8 @@ const TOO_FAST = 'Too much has come from your network in a short time. Your mess
 $('send').onsubmit = async (e) => {
   e.preventDefault();
   const twoP = isTwoPerson();
-  const to = signOf($('to').value);
+  const byWords = isByWords();
+  const to = byWords ? null : signOf($('to').value);
   const to2 = twoP ? signOf($('to2').value) : null;
   const typed = $('text').value;
   const text = typed.trim();
@@ -1150,14 +1236,20 @@ $('send').onsubmit = async (e) => {
   const code = twoP ? null : codeOf(to);
   const from = me?.sign;
   const as = signing() ? { name: myName(), seed: me.seed.slice(), key: me.publicKey } : null; // a copy, since Lock now wipes the seed
-  if (!to) return note('send-note', names && cleanName($('to').value) ? whoIs($('to').value) || "Nobody on this station has that name. Check the spelling, or use their call sign." : 'A call sign has 20 letters and numbers. Check it and try again.');
+  if (!to && !byWords) return note('send-note', names && cleanName($('to').value) ? whoIs($('to').value) || "Nobody on this station has that name. Check the spelling, or use their call sign." : 'A call sign has 20 letters and numbers. Check it and try again.');
   if (twoP && !to2) return note('send-note', whoIs($('to2').value) || 'Officer B needs a valid 20-character call sign.');
   if (!text) return note('send-note', 'Write something first.');
   if (left() < 0) return note('send-note', 'That message is too long.');
+  const ending = answering(); // now, in case the box is changed while we work
   const waiting = () => (wait ? ` The station is busy, so it could take ${wait}.` : '');
   $('send-button').disabled = true;
   note('send-note', twoP ? 'Splitting key and locking two packets' : 'Locking your message');
   try {
+    // Made before the first request, so the station sees the same requests with the same gaps as for any other freq.
+    const words = byWords && newWords();
+    let wordKey = null;
+    try { if (words) wordKey = (await wordKeys(words)).publicKey; }
+    catch { return note('send-note', 'This browser ran out of memory. Close some tabs and try again.'); }
     // Download the whole list and search it here, so the station never learns who we are looking for.
     try {
       await updateKeyList();
@@ -1168,7 +1260,7 @@ $('send').onsubmit = async (e) => {
     if (Math.abs(clockSkew) > CLOCK_SLACK) return note('send-note', "Your clock and the station's are more than 5 minutes apart, so nothing was sent. Check the time on your device.");
     // The station could leave a name off the list and watch whether we still send, or time how long we search.
     // So always go through the whole list, always seal something new, and always send it.
-    let key = knownKey(to);
+    let key = wordKey ?? knownKey(to);
     let key2 = twoP ? knownKey(to2) : null;
     for (const { keys, signs } of keyList) {
       signs.forEach((s, i) => {
@@ -1218,7 +1310,7 @@ $('send').onsubmit = async (e) => {
     // Proofs use this device's clock. The station could set its own ahead and air the message days later.
     note('send-note', 'Solving anti-flood stamp and locking packet');
     const sentSlot = Math.floor(Date.now() / 1000 / c.SLOT_SECONDS);
-    const packet = sealTo(key, text, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
+    const packet = sealTo(key, text + ending, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
     const id = hex(c.fingerprint(packet));
     sent.add(id);
     const { status } = await postPacket(packet);
@@ -1230,8 +1322,13 @@ $('send').onsubmit = async (e) => {
       sent.delete(id);
       return note('send-note', "That call sign isn't on the station's list. Check it for typos, or ask its owner to unlock ColdFreq or send you their full invite link.");
     }
-    keepKeys(new Map([[to, key]]));
     clearText();
+    if (words) {
+      $('hand-over-words').textContent = words;
+      $('hand-over').hidden = false;
+      return note('send-note', `Your freq is locked and waiting for a slot.${waiting()} Your friend needs the five words above to open it.`);
+    }
+    keepKeys(new Map([[to, key]]));
     note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.`);
   } catch {
     note('send-note', "That didn't reach the station. Your message is still here, so try again.");
