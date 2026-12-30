@@ -95,6 +95,7 @@
       <div class="controls">
         <button id="tune" class="rocker" type="button" aria-pressed="false">Tune in</button>
         <button id="demo-intercept" class="demo-btn" type="button">1-click demo</button>
+        <button id="given-open" class="demo-btn" type="button">I was given words</button>
         <label class="vol-wrap" for="vol">
           <span class="mono">GAIN</span>
           <input id="vol" type="range" min="0" max="1" step="0.05" value="0.9" aria-label="Receiver volume">
@@ -171,6 +172,23 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section class="panel given" aria-labelledby="given-title">
+    <details id="given-box">
+      <summary id="given-title">I was given words</summary>
+      <p>If someone sent you a freq and told you five words, type them here. You don't need a call sign.</p>
+      <form id="given">
+        <label for="given-words">Your five words, in order</label>
+        <div class="with-button">
+          <textarea id="given-words" class="mono" rows="2" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="300" placeholder="copper lantern seven canoe owl" required></textarea>
+          <button id="given-button" class="primary" type="submit">Open my freq</button>
+        </div>
+      </form>
+      <p class="hint">The words stay in your browser. Checking the last 24 hours downloads about 31 MB. ColdFreq never asks for a wallet's recovery phrase, so never type one here.</p>
+      <p id="given-note" class="note" role="status"></p>
+      <p id="given-next" hidden>Want to write back, or keep this freq? <a href="#sign-title">Get a call sign</a>. It's made in your browser, with no name or email.</p>
+    </details>
   </section>
 
   <nav class="start-path" aria-label="First visit">
@@ -427,12 +445,16 @@
         <button id="drop-code" class="danger" type="button">Remove code word</button>
       </details>
       <form id="send">
-        <label class="tp-toggle" for="two-person-toggle">
+        <label class="tp-toggle" for="by-words">
+          <input id="by-words" type="checkbox">
+          <span><strong>Send by words</strong>: for a friend with no call sign yet. You get five words to tell them, and the words open this one freq.</span>
+        </label>
+        <label id="two-person-row" class="tp-toggle" for="two-person-toggle">
           <input id="two-person-toggle" type="checkbox">
           <span><strong>Two-person rule</strong>: two people each get half the key, and neither can open the message alone. It can't prove who sent it, even if you share a code word.</span>
         </label>
         <label for="to" id="to-label">Their call sign</label>
-        <div class="with-button">
+        <div id="to-row" class="with-button">
           <input id="to" class="mono" autocomplete="off" spellcheck="false" maxlength="60" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required>
           <button id="self" type="button" hidden>Use mine</button>
         </div>
@@ -458,12 +480,21 @@
           <input id="sign-as" type="checkbox" checked>
           <span>Sign it <strong id="sign-as-name"></strong>. Only the person you're writing to sees this.</span>
         </label>
+        <label id="answer-row" class="tp-toggle" for="answer-too" hidden>
+          <input id="answer-too" type="checkbox" checked>
+          <span>Add my call sign, so they can answer.</span>
+        </label>
         <p id="send-wait" class="hint" role="status" hidden></p>
         <div class="row spread">
           <button id="send-button" class="primary" type="submit">Send a freq</button>
           <span id="count" class="mono count">1000 left</span>
         </div>
       </form>
+      <div id="hand-over" hidden>
+        <p id="hand-over-words" class="mono key"></p>
+        <button id="hand-over-copy" type="button">Copy what to tell them</button>
+        <p class="hint">Say them, write them down or text them, but don't post them. Anyone with these words can read this freq. Copy them now, because the page forgets them when you close it or send another. The freq is erased 24 hours after it airs.</p>
+      </div>
       <p id="send-note" class="note" role="status"></p>
     </section>
   </div>

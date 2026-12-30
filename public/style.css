@@ -787,6 +787,8 @@ button.rocker:hover { border-color: var(--amber); }
   align-self: start;
 }
 
+.inbox li .answer { grid-column: 1; grid-row: 3; justify-self: start; margin: .35rem 0; }
+
 .inbox button:hover {
   background: var(--red-fill);
   border-color: var(--red-fill);
@@ -1159,7 +1161,7 @@ input:focus, textarea:focus {
   outline: 2px solid transparent; /* Windows high contrast draws it */
 }
 
-input.mono { font-family: Mono, monospace; font-size: .98rem; color: var(--amber-hot); }
+input.mono, textarea.mono { font-family: Mono, monospace; font-size: .98rem; color: var(--amber-hot); }
 ::placeholder { color: var(--soft); opacity: 1; }
 textarea { resize: vertical; display: block; }
 
@@ -1219,6 +1221,11 @@ details { margin-top: 1.15rem; color: var(--soft); }
 summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 0; }
 .names { margin-top: 1.4rem; padding: .9rem 1rem; border: 1px solid var(--bezel-hi); background: var(--panel-deep); }
 .names > p, .names > details { margin: 0; }
+.given { padding-block: .8rem; margin-bottom: 1.4rem; }
+.given details { margin: 0; }
+.given a { color: var(--amber-hot); }
+#answer-row { margin-top: .9rem; }
+#hand-over .hint { margin-top: .7rem; }
 .names { scroll-margin-top: 7rem; } /* clear of the sticky header */
 .names a { color: var(--amber); }
 #name-pay .row + p { margin-top: 1rem; }
