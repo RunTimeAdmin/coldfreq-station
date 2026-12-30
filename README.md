@@ -8,7 +8,7 @@ ColdFreq is a private messenger built like a Cold War numbers station. Every mes
 
 Shortwave stations used to read strings of numbers to anyone who cared to listen. You could hear every word and still have no idea who it was for. That second part is what most messengers lose: the server can't read your message, but it knows who you wrote to.
 
-So this one doesn't deliver anything. Every 30 seconds the station broadcasts five locked packets to every listener, and a voice reads out numbers from the first. Some packets are messages and most are filler. Your browser tries its key on all of them and keeps quiet about which one opened.
+So this one doesn't deliver anything. Every 30 seconds the station broadcasts five locked packets (ten when it's busy) to every listener, and a voice reads out numbers from the first. Some packets are messages and most are filler. Your browser tries its key on all of them and keeps quiet about which one opened.
 
 You don't need an account, an email address, a phone number or a wallet.
 
