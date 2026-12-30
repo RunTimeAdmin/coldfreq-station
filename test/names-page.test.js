@@ -92,3 +92,23 @@ test('visitors are told about names before they have a call sign, but only on a 
   assert.ok(page.$('names').hidden && page.$('names-link').hidden);
   page.close();
 });
+
+test('while there is no price the form says so, and it opens up once there is one', async () => {
+  let tokens = null;
+  const names = station(() => []);
+  const page = await openPage(browser(), (r) => (r.path === '/api/names/status' ? { body: new TextEncoder().encode(JSON.stringify({ state: 'none', tokens })) } : names(r)));
+  await unlock(page);
+  await until(() => !page.$('name-box').hidden);
+  page.$('name-box').open = true;
+  page.$('name-box').ontoggle();
+  await until(() => page.$('name-button').textContent === 'On hold');
+  assert.ok(page.$('name-button').disabled);
+  assert.match(page.$('name-price').textContent, /on hold/);
+  tokens = 2_600_000;
+  page.$('name-box').ontoggle();
+  await until(() => page.$('name-button').textContent === 'Get the amount');
+  assert.equal(page.$('name-button').disabled, false);
+  page.$('name-box').open = false;
+  page.$('name-box').ontoggle(); // stops its timer
+  page.close();
+});

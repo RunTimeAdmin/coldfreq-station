@@ -31,10 +31,11 @@ export function startNames({ $, call, getMe, myName, claimed }) {
     const at = state?.state;
     $('name-pay').hidden = at !== 'waiting';
     $('name-paid').hidden = at !== 'paid';
-    $('name-price').textContent = at !== 'none' || !state ? '' : state.tokens ? `Right now that's about ${state.tokens.toLocaleString('en-US')} COLDFREQ. The exact amount comes next.` : "The station can't get a price it trusts at the moment, so new names are on hold. Try again later.";
+    $('name-price').textContent = at !== 'none' || !state ? '' : state.tokens ? `Right now that's about ${state.tokens.toLocaleString('en-US')} COLDFREQ. The exact amount comes next.` : "New names are on hold while the station checks the price. That can take 20 minutes. You can leave this open, and it will change by itself.";
     $('name-ask').hidden = at === 'waiting';
-    $('name-button').textContent = at === 'paid' ? 'Claim it' : 'Get the amount';
-    $('name-button').disabled = busy || !state || (at === 'none' && !state.tokens);
+    const noPrice = at === 'none' && !state.tokens;
+    $('name-button').textContent = at === 'paid' ? 'Claim it' : noPrice ? 'On hold' : 'Get the amount';
+    $('name-button').disabled = busy || !state || noPrice;
     if (at === 'waiting') {
       $('name-amount').textContent = formatAmount(state.units);
       $('name-until').textContent = new Date(state.until).toLocaleString();
@@ -109,7 +110,7 @@ export function startNames({ $, call, getMe, myName, claimed }) {
     clearInterval(timer);
     if (!$('name-box').open) return;
     check();
-    timer = setInterval(() => { if (!document.hidden && state?.state === 'waiting') check(); }, CHECK_EVERY);
+    timer = setInterval(() => { if (!document.hidden && (!state || state.state === 'waiting' || (state.state === 'none' && !state.tokens))) check(); }, CHECK_EVERY);
   };
   return { draw };
 }
