@@ -55,6 +55,8 @@ Every page downloads the whole table on a ten-minute timer, so the station can't
 
 **The price** comes from two public sources that have to agree within 10%. The station uses the middle of the last hour, and sells nothing if the latest price is more than 30% away from it or older than ten minutes.
 
+**Finishing the burn.** Tokens in the incinerator can't come back out, but they count in the supply until someone has the token program burn them, which it lets anyone do. `finish-burns.js` does it every six hours. It makes its own wallet to pay the network fee. That wallet needs a little SOL and never holds COLDFREQ. The key is in `data/fee-wallet`, or wherever `BURN_KEY` says.
+
 Names are off unless `NAMES=on`. They also need `burns.js` running with the same `data` folder, and a list of words to refuse in `data/names-blocked.txt`. `deploy/names.js` lists, removes, saves and restores names. The token and prices are ColdFreq's own, so another station has to change them in `burns.js` and the page.
 
 ## The two-person rule
@@ -114,7 +116,7 @@ The station answers these requests:
 | `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
 | `src/crypto.js` | Packet format, call signs, locking and opening |
 | `src/codeword.js`, `src/twoperson.js` | Code-word proofs and split messages |
-| `names.js`, `burns.js`, `src/names.js`, `src/signer.js` | Vanity names, the burn and price reader, signed messages |
+| `names.js`, `burns.js`, `finish-burns.js`, `src/names.js`, `src/signer.js` | Vanity names, the burn and price reader, finishing burns, signed messages |
 | `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
 | `src/app.js`, `src/decrypt.worker.js` | The page, and the workers that try packets |
 | `src/audio.js`, `src/lock3d.js` | The radio voice and the 3D lock |
