@@ -1,4 +1,8 @@
 import { once } from 'node:events';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, createStation } from '../server.js';
@@ -167,6 +171,23 @@ test('no price, an old price or a late burn sells nothing', () => {
   assert.equal(names.tokens(now), null);
   assert.equal(names.burned({ units, at: now + 25 * HOUR, signature: 's' }), false);
   assert.equal(names.status('a', now + 25 * HOUR).state, 'none');
+  names.close();
+});
+
+test('thousands of orders nobody pays for leave room for a real buyer, but there is still a limit', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'names-')), 'names.db');
+  const now = Date.now();
+  const names = createNames(path);
+  names.setPrice(0.0005, now);
+  const db = new DatabaseSync(path); // filled in one go, since making them one at a time is slow
+  db.exec('BEGIN');
+  const add = db.prepare('INSERT INTO orders VALUES (?, ?, ?)');
+  for (let i = 0; i < 49_999; i++) add.run(i + 1, i.toString(16).padStart(64, '0'), now);
+  db.exec('COMMIT');
+  db.close();
+  assert.equal(names.order('a'.repeat(64), now).state, 'waiting');
+  assert.equal(names.order('b'.repeat(64), now), null);
+  assert.equal(names.order('a'.repeat(64), now).state, 'waiting', 'someone who already has an amount keeps it');
   names.close();
 });
 
