@@ -91,6 +91,10 @@ The station is Node and SQLite, and the page is plain JavaScript. The encryption
 
 `npm test` runs the tests. [How it works](docs/how-it-works.md#where-things-are) lists what each file does.
 
+## The token
+
+There's a Solana token called COLDFREQ, and you don't need it to send or read messages. Its only address is `8dVr1wWY1Hz6t1GJP7pJTxKzYkpRScM8t3WXoaNFbond`. The [token page](https://coldfreq.com/token.html) covers what we earn from it and the risks.
+
 ## Found a hole?
 
 [SECURITY.md](SECURITY.md) says how to report it.
