@@ -68,6 +68,7 @@ test('a freq that airs after the words were typed opens too', async () => {
   page.$('given-words').value = WORDS;
   await page.$('given').submit();
   await until(() => page.$('log').children.length, 'the first broadcasts');
+  await until(() => /Nothing yet/.test(page.$('given-note').textContent), 'the end of the day check');
   assert.equal(page.$('inbox').children.length, 0);
   aired.push({ slot: slotNow() + 1, packet: c.seal((await wordKeys(WORDS)).publicKey, 'Late one') });
   const real = Date.now;

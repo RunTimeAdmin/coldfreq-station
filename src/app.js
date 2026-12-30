@@ -318,6 +318,7 @@ async function update() {
   drawWait();
   checkSigners();
   drawInbox();
+  if (given && !given.id && !lost && rescan === null) note('given-note', GIVEN_NOT_YET);
   if (found && me) found = !saveVault();
   saveProgress();
   handOver();
@@ -412,6 +413,7 @@ function frame() {
   const text = lost ? 'Lost the station. Trying again.'
     : scanning || (!live ? 'Waiting for the next broadcast' : at < digitTime(0) ? 'Stand by' : !over ? 'Reading' : !yours ? 'End of broadcast' : onAir.mine ? 'That one was for you.' : 'A silent one was for you.');
   setText('state', text);
+  setText('given-progress', given && scanning ? `${scanning}.` : '');
   // Screen readers read this one out. The line above changes several times a broadcast, which is too much to listen to.
   setText('alert', lost ? text : scanning ? 'Checking what you missed' : yours ? text : '');
 }
@@ -695,6 +697,7 @@ function drawGiven() {
   if ($('given-note').textContent !== GIVEN_OPEN) note('given-note', GIVEN_OPEN);
 }
 const GIVEN_OPEN = "It's open, under Decoded for you.";
+const GIVEN_NOT_YET = "Nothing yet. If it hasn't aired, it opens here when it does, so leave this page open. If nothing comes, check the words and their order with whoever gave them to you.";
 
 $('given-open').onclick = () => {
   $('given-box').open = true;
@@ -717,7 +720,7 @@ $('given').onsubmit = async (e) => {
   }
   $('given-next').hidden = true;
   rescan = Math.min(rescan ?? Infinity, slotNow() - KEEP);
-  note('given-note', "Looking through the last 24 hours. If it hasn't aired yet, it opens here when it does, so leave this page open. If nothing comes, check the words and their order with whoever gave them to you.");
+  note('given-note', 'Looking through the last 24 hours. This can take a minute.');
 };
 
 // Messages the words opened before this browser had a call sign, or while it was locked, are saved with the rest.

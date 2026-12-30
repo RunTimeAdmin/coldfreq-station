@@ -1223,6 +1223,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 
 .names > p, .names > details { margin: 0; }
 .given { padding-block: .8rem; margin-bottom: 1.4rem; }
 .given details { margin: 0; }
+#given-progress { min-height: 1.5em; margin: .7rem 0 0; font-size: .88rem; color: var(--amber-hot); }
 .given a { color: var(--amber-hot); }
 #answer-row { margin-top: .9rem; }
 #hand-over .hint { margin-top: .7rem; }
