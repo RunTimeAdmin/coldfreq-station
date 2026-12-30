@@ -29,13 +29,13 @@ Everything after the first row is encrypted with ChaCha20-Poly1305. **Raw wire**
 
 ## Broadcasts
 
-Every slot airs five packets, always. Each place in a slot airs filler half the time, and whenever the queue is empty. Filler is a real packet locked to a key the station throws away. Messages are picked at random from the queue and put in random places, and packets are deleted after 24 hours.
+Every slot airs five packets, whether or not there are messages. When people are being told there's a wait, it airs ten. Each place in a slot airs filler half the time, and whenever the queue is empty. Filler is a real packet locked to a key the station throws away. Messages are picked at random from the queue and put in random places, and packets are deleted after 24 hours.
 
-The voice reads 25 digits taken from the first packet's hash. The other four packets are silent. A short intro plays on the first full broadcast after you tune in and then every five minutes, whether or not a message is waiting.
+The voice reads 25 digits taken from the first packet's hash. The other packets are silent. A short intro plays on the first full broadcast after you tune in and then every five minutes, whether or not a message is waiting.
 
-Up to four background workers try the packets, so the page stays smooth while it catches up. Each one holds a copy of the key while the page is open. Coming back after a full day means about 31 MB and 14,400 tries. That took 18 seconds in Chrome with the page slowed four times, though the slowdown may not reach the workers. It hasn't been timed on a real phone.
+Up to four background workers try the packets, so the page stays smooth while it catches up. Each one holds a copy of the key while the page is open. Coming back after a full day means about 31 MB and 14,400 tries, or up to twice that if the station was busy. That took 18 seconds in Chrome with the page slowed four times, though the slowdown may not reach the workers. It hasn't been timed on a real phone.
 
-The number per slot is `PER_SLOT` in `server.js`. The page and extension accept up to ten, so it can go up without breaking installed copies. Ten doubles the download and the checking time.
+The numbers are `PER_SLOT` and `PER_SLOT_BUSY` in `server.js`. The page and extension accept up to ten, so either can go up to that without breaking installed copies. Ten doubles the download and the checking time, which is why it isn't always ten.
 
 ## Code words
 
@@ -73,7 +73,7 @@ Erased message ids are kept for good, because someone who recorded a broadcast c
 
 Someone who floods the queue with their own packets can estimate how busy the station is, and guess a little better than chance which packets are real.
 
-The station also tells everyone when the wait is long, so people know before they send. While it does, listeners can tell that about half of the packets are real. It only gives a rough step (10, 30 or 60 minutes), checked every five minutes, because an exact count would show how many real packets aired in each slot.
+The station also tells everyone when the wait is long, so people know before they send. While it does, listeners can tell that about half of the packets are real. It only gives a rough step (10 or 30 minutes), checked every five minutes, because an exact count would show how many real packets aired in each slot. Slots go to ten packets and back to five along with that step, so counting packets tells a listener nothing the warning didn't.
 
 The station sees the internet address that sent a packet and when, and which address registered a key. It also knows which slots were filler. The app doesn't log any of this, but whoever runs the server could.
 
@@ -83,9 +83,9 @@ A code word only convinces the two people who share it, since either of them cou
 
 ## Limits
 
-The station airs about five messages a minute, so sending is limited. Each network can send 10 messages in a burst and about 30 an hour. Once 100 messages are waiting, that drops to two an hour, which keeps places for people who haven't sent lately. Past 250 it's two in twelve hours. A large enough flood from many networks at once can still fill the queue and keep new messages out.
+The station airs about five messages a minute, or ten when it's busy, so sending is limited. Each network can send 10 messages in a burst and about 30 an hour. Once 100 messages are waiting, that drops to two an hour, which keeps places for people who haven't sent lately. Past 250 it's two in twelve hours. A large enough flood from many networks at once can still fill the queue and keep new messages out.
 
-New call signs, requests and downloads are limited as well (5 new call signs at once and 20 a day, 150 MB per 10 minutes, enough for about four people catching up on a full day). An IPv6 /64 counts as one network. Blocks of addresses have limits of their own, so renting a lot of them together doesn't help much: an IPv4 /24 gets 16 times one network's share, an IPv6 /48 gets four times and a /32 gets 64 times. People behind one shared address share its limits. The counts are kept in memory by address, for up to a day, and a restart clears them.
+New call signs, requests and downloads are limited as well (5 new call signs at once and 20 a day, 150 MB per 10 minutes, enough for about four people catching up on a full day, or two after a very busy one). An IPv6 /64 counts as one network. Blocks of addresses have limits of their own, so renting a lot of them together doesn't help much: an IPv4 /24 gets 16 times one network's share, an IPv6 /48 gets four times and a /32 gets 64 times. People behind one shared address share its limits. The counts are kept in memory by address, for up to a day, and a restart clears them.
 
 Replies still being sent are capped too: 20 MB at once for a network and 150 MB for the whole station. No network can hold more than a quarter of the room that's left, so a few of them can't take it all. Each has 20 seconds to get through. Otherwise a few people asking for the full day and never reading it could fill the station's memory. The cap needs the `tcp_wmem` setting that the compose files make, because Linux otherwise holds megabytes for each slow visitor by itself. It does nothing on Windows. Enough networks holding downloads open together can still use up the station's share and keep everyone else from getting broadcasts.
 

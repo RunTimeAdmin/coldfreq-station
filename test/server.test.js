@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PER_SLOT, createServer, createStation, parseHosts, usableKey } from '../server.js';
+import { PER_SLOT, PER_SLOT_BUSY, createServer, createStation, parseHosts, usableKey } from '../server.js';
 import * as c from '../src/crypto.js';
 import { readFeed } from '../src/feed.js';
 
@@ -39,7 +39,7 @@ test('the queue has a limit, resending does not use a second place, and old pack
   for (let i = 0; i < 500; i++) { const x = p.slice(); new DataView(x.buffer).setUint32(0, i); assert.equal(s.send(x), 202); }
   assert.equal(s.send(c.decoy()), 503);
   s.air(5000);
-  assert.equal(s.waiting(), 500 - PER_SLOT);
+  assert.equal(s.waiting(), 500 - PER_SLOT_BUSY);
   assert.deepEqual(read(s).map((r) => r.slot), [5000]);
   s.close();
 });
@@ -56,13 +56,51 @@ test('the wait is a rough step that only changes every ten slots', async () => {
   s.air(10);
   assert.equal(s.wait(), 10);
   fill(99); s.air(20); assert.equal(s.wait(), 10);
-  fill(100); s.air(30); assert.equal(s.wait(), 30);
-  fill(250); s.air(40); assert.equal(s.wait(), 60);
+  fill(199); s.air(30); assert.equal(s.wait(), 10);
+  fill(200); s.air(40); assert.equal(s.wait(), 30);
   const server = createServer(s, { proxies: new Set() }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const res = await fetch(`http://127.0.0.1:${server.address().port}/api/broadcasts?since=40`);
-  assert.equal(res.headers.get('X-Station-Wait'), '60');
+  assert.equal(res.headers.get('X-Station-Wait'), '30');
   server.close();
+  s.close();
+});
+
+test('slots only grow while people are told there is a wait, and shrink again after', () => {
+  const s = createStation(':memory:', () => false);
+  const sizes = (since) => read(s, since).map((r) => r.packets.length);
+  s.air(1);
+  for (let i = 0; i < 60; i++) s.send(c.decoy());
+  for (let slot = 2; slot <= 6; slot++) s.air(slot);
+  assert.deepEqual(sizes(0), Array(6).fill(PER_SLOT), 'a queue nobody has been told about changes nothing');
+  for (let slot = 7; slot <= 21; slot++) s.air(slot);
+  assert.equal(s.waiting(), 0);
+  assert.deepEqual(sizes(6), Array(15).fill(PER_SLOT), 'nor does one that was gone by the next look');
+  s.close();
+  const busy = createStation(':memory:', () => false);
+  for (let i = 0; i < 40; i++) busy.send(c.decoy());
+  for (let slot = 10; slot <= 21; slot++) busy.air(slot);
+  assert.equal(busy.waiting(), 0);
+  // Empty from the fourth slot on, but the size gives that away only at the next look.
+  assert.deepEqual(read(busy).map((r) => r.packets.length), [...Array(10).fill(PER_SLOT_BUSY), PER_SLOT, PER_SLOT]);
+  busy.close();
+});
+
+test('a page of old broadcasts stays the same size when slots grow, and none are lost', () => {
+  const s = createStation(':memory:', () => true); // nothing queued airs, so the station stays busy
+  for (let slot = 1; slot <= 40; slot++) s.air(slot);
+  for (let i = 0; i < 30; i++) s.send(c.decoy());
+  for (let slot = 41; slot <= 120; slot++) s.air(slot);
+  const got = [];
+  for (let since = 0; ;) {
+    const page = read(s, since);
+    assert.equal(s.feed(since).length, s.feedSize(since));
+    if (!page.length) break;
+    assert.ok(page.reduce((n, r) => n + r.packets.length, 0) <= 250);
+    got.push(...page.map((r) => r.slot));
+    since = got.at(-1);
+  }
+  assert.deepEqual(got, Array.from({ length: 120 }, (_, i) => i + 1));
   s.close();
 });
 
@@ -146,7 +184,7 @@ test('decoys keep airing while messages wait', () => {
   for (let i = 0; i < 200; i++) s.send(c.seal(ann.publicKey, 'x'));
   for (let i = 1; i <= 30; i++) s.air(i);
   const real = read(s).flatMap(texts).length;
-  assert.ok(real > 45 && real < 105, `${real} of ${30 * PER_SLOT} were messages`);
+  assert.ok(real > 100 && real < 200, `${real} of ${30 * PER_SLOT_BUSY} were messages`);
   s.close();
 });
 

@@ -8,13 +8,14 @@ import { createNames, readBlocklist } from './names.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
-import { packSlot, slotSize } from './src/feed.js';
+import { PER_SLOT_MAX, packSlot, slotSize } from './src/feed.js';
 import { readGames } from './src/games.js';
 import { TAG_SIZE, claimMac, cleanName, codeHash, makeChallenge, packTable } from './src/names.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, verifyPow } from './src/pow.js';
 
 const KEEP_SLOTS = (24 * 3600) / SLOT_SECONDS;
-export const PER_SLOT = 5; // broadcasts in every slot, messages or not. The page accepts up to PER_SLOT_MAX.
+export const PER_SLOT = 5; // broadcasts in every slot, messages or not
+export const PER_SLOT_BUSY = PER_SLOT_MAX; // while people are told there's a wait. The page won't take more.
 const QUEUE_MAX = 500;
 const CROWDED = 100; // waiting messages. Past this, SEND_CROWDED keeps places for people who haven't sent lately.
 const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven't sent today.
@@ -23,11 +24,11 @@ const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven
 const KEYS_MAX = 20_000;
 const KEY_BLOCK = 1250;
 const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together.
-// [messages waiting, minutes]. What the page warns people about before they send. About five a minute air, in random order.
+// [messages waiting, minutes]. What the page warns people about before they send. About ten a minute air then, in random order.
 // Only these rough steps, and only every WAIT_EVERY slots. An exact or live count would show how many packets in each slot were real.
-const WAITS = [[250, 60], [100, 30], [25, 10]];
+const WAITS = [[200, 30], [25, 10]];
 const WAIT_EVERY = 10;
-const FEED_PAGE = 50; // slots, about 535 KB. The page gives each request 15 seconds.
+const FEED_PAGE = 250; // packets, about 535 KB: 50 slots, or 25 busy ones. The page gives each request 15 seconds.
 const RECENT = 10; // slots. Open pages ask for the newest one and new visitors for the last 10, so those replies are kept in memory.
 
 const MINUTE = 60_000;
@@ -123,8 +124,8 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     air: 'INSERT INTO aired3 VALUES (?, ?, ?, ?)',
     prune: 'DELETE FROM aired3 WHERE slot <= ?',
     enqueue: 'INSERT OR IGNORE INTO queue3 VALUES (?, ?)',
-    feedCount: 'SELECT COUNT(DISTINCT slot) slots, COUNT(*) packets FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?)',
-    feed: 'SELECT slot, packet FROM aired3 WHERE slot IN (SELECT DISTINCT slot FROM aired3 WHERE slot > ? ORDER BY slot LIMIT ?) ORDER BY slot, place',
+    counts: 'SELECT slot, COUNT(*) n FROM aired3 WHERE slot > ? GROUP BY slot ORDER BY slot LIMIT ?',
+    feed: 'SELECT slot, packet FROM aired3 WHERE slot > ? AND slot <= ? ORDER BY slot, place',
     hasKey: 'SELECT 1 FROM keys WHERE sign = ?',
     dropKey: 'DELETE FROM keys WHERE sign = ?',
     keyOf: 'SELECT key FROM keys WHERE sign = ?',
@@ -153,9 +154,19 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
   let newest = 0;
   let wait = null;
   const recent = new Map(); // since -> reply
+  // Whole slots, up to FEED_PAGE packets: the last slot that fits, and the size of the reply.
+  const pageFrom = (since) => {
+    let last = since, packets = 0, size = 0;
+    for (const { slot, n } of q.counts.all(since, FEED_PAGE)) {
+      if ((packets += n) > FEED_PAGE) break;
+      last = slot;
+      size += slotSize(n);
+    }
+    return { last, size };
+  };
   const buildFeed = (since) => {
     const slots = new Map();
-    for (const { slot, packet } of q.feed.all(since, FEED_PAGE)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
+    for (const { slot, packet } of q.feed.all(since, pageFrom(since).last)) slots.set(slot, [...(slots.get(slot) ?? []), packet]);
     return Buffer.concat([...slots].map(([slot, packets]) => packSlot(slot, packets)));
   };
   const recentFeed = (since) => {
@@ -166,7 +177,8 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
 
   return {
     close: () => db.close(),
-    // PER_SLOT packets every slot, always. Picking at random hides the order messages arrived in.
+    // The same number of packets every slot, messages or not, and more while there's a wait. That follows the step everyone is
+    // told, so the number says nothing new. Picking at random hides the order messages arrived in.
     // Each place airs a decoy half the time even when messages wait. Otherwise anyone who kept the queue full
     // would know every packet that wasn't theirs was real. Making them first keeps the timing equal.
     air(slot) {
@@ -177,11 +189,11 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
         wait = WAITS.find(([least]) => n >= least)?.[1] ?? 0;
       }
       if (q.onAir.get(slot)) return;
-      const packets = Array.from({ length: PER_SLOT }, decoy);
+      const packets = Array.from({ length: wait ? PER_SLOT_BUSY : PER_SLOT }, decoy);
       db.exec('BEGIN IMMEDIATE'); // waits its turn if roster.js is writing. A plain BEGIN that reads first fails instead.
       try {
         // In random order. A short queue runs out partway, and the first place is the one read aloud.
-        for (const place of shuffled(PER_SLOT)) {
+        for (const place of shuffled(packets.length)) {
           const n = q.queued.get().n;
           const row = n && !holdBack() ? q.pick.get(randomInt(n)) : null;
           const packet = row?.packet ?? packets[place];
@@ -264,10 +276,7 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       return n;
     },
     feedSize(since) {
-      const ready = recentFeed(since);
-      if (ready) return ready.length;
-      const { slots, packets } = q.feedCount.get(since, FEED_PAGE);
-      return slots * slotSize(0) + packets * PACKET_SIZE;
+      return recentFeed(since)?.length ?? pageFrom(since).size;
     },
     feed: (since) => recentFeed(since) ?? buildFeed(since),
     keyBlock: (i) => blockAt(i)?.body,
