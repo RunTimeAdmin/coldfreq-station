@@ -14,7 +14,7 @@ This is for colleges, clubs and CTF teams. Students send each other locked messa
 
 **0 to 5 min: listen.** Press **Tune in**. The voice is reading numbers that identify the broadcast, and the messages arrive as data. Press **1-click demo** to see one open.
 
-**5 to 12 min: get a call sign.** Under **Your call sign**, press **Get a call sign**, choose a passphrase of 12 characters or more, type it again and press **Set passphrase**. Press **Copy** and swap call signs with a neighbor. They're safe to share.
+**5 to 12 min: get a call sign.** Under **Your call sign**, press **Get a call sign**. It works right away, but it's gone if the tab closes, so type a passphrase of 12 characters or more and press **Set passphrase**. Press **Copy** and swap call signs with a neighbor. They're safe to share.
 
 **12 to 25 min: send one.** In **Transmit**, paste your neighbor's call sign, write something harmless and press **Send a freq**. Leave the page open. When 30 people send at once, half the freqs arrive in about four minutes and the last takes six or seven.
 

@@ -24,7 +24,7 @@ const station = (aired, sent = []) => ({ path, since, body }) => {
 
 async function makeCallSign(page) {
   page.$('make').onclick();
-  page.$('pass').value = page.$('pass-again').value = PASS;
+  page.$('pass').value = PASS;
   await page.$('choose').submit();
 }
 

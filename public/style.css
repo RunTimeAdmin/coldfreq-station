@@ -1208,8 +1208,10 @@ textarea { resize: vertical; display: block; }
 }
 #code-help { margin: .25rem 0 .75rem; font-size: .9rem; color: var(--soft); }
 
+#choose { margin-bottom: 1.4rem; }
+#sign-box + #choose:not([hidden]) { margin-top: 1.15rem; }
 #change, #restore-file { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--bezel); }
-#choose input, #unlock input, #change input, #restore-file input { margin-bottom: .9rem; }
+#unlock input, #change input, #restore-file input { margin-bottom: .9rem; }
 details { margin-top: 1.15rem; color: var(--soft); }
 summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 0; }
 .names { margin-top: 1.4rem; padding: .9rem 1rem; border: 1px solid var(--bezel-hi); background: var(--panel-deep); }

@@ -69,5 +69,5 @@ export async function openPage(storage, answer, here = 'https://station.test') {
   });
   await import(`../src/app.js?page=${++opened}`);
   globalThis.setInterval = realInterval;
-  return { $: (id) => els[id], fire: (name) => listeners[name](), icon, click: () => clicked.forEach((run) => run()), requests, close: closeLast };
+  return { $: (id) => els[id], fire: (name, e) => listeners[name](e), icon, click: () => clicked.forEach((run) => run()), requests, close: closeLast };
 }
