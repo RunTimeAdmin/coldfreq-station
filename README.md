@@ -84,7 +84,7 @@ For a club, a class or a CTF team, there's a Docker setup, a Tor onion service, 
 docker compose -f docker-compose.selfhost.yml up -d --build
 ```
 
-That's enough for your own PC. To let other people in, run `./setup.sh` on a Linux server with a web address. It asks five questions and sets up HTTPS. [SELF-HOSTING.md](SELF-HOSTING.md) has the details.
+That's enough for your own PC. To let other people in, run `./setup.sh` on a Linux server with a web address. It asks five questions and sets up HTTPS. [SELF-HOSTING.md](SELF-HOSTING.md) has the details, and the [class guide](docs/class-guide.md) is a 45-minute lesson for a college class, club or CTF team.
 
 ## The code
 
