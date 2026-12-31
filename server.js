@@ -65,6 +65,9 @@ const LOCAL = ['localhost', '127.0.0.1'];
 export const parseHosts = (text = '') => new Set([...LOCAL, ...text.toLowerCase().split(',').map((s) => s.trim()).filter(Boolean)]);
 // Our browser extension, by ID. A web page can't fake this Origin.
 const EXTENSIONS = new Set(['chrome-extension://afjjdciciammnefpenoomhkgakecphob']);
+// Firefox gives each install an ID of its own, and we don't want to know it. So there the extension takes Origin off and sends X-ColdFreq.
+// A web page can't: browsers put Origin on its POSTs, and ask us before letting another site add a header. We never say yes.
+const fromExtension = ({ origin, 'x-coldfreq': mark }) => EXTENSIONS.has(origin) || (origin === undefined && mark === '1');
 
 const PUBLIC = new URL('./public/', import.meta.url);
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', wav: 'audio/wav', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', txt: 'text/plain', xml: 'application/xml', webmanifest: 'application/manifest+json' };
@@ -504,7 +507,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       const url = new URL(req.url, 'http://station');
       if (req.method === 'POST') {
         const { origin } = req.headers;
-        if (!EXTENSIONS.has(origin) && (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.host)) return reply(403);
+        if (!fromExtension(req.headers) && (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.host)) return reply(403);
         if (names && url.pathname.startsWith('/api/names/')) return await answerNames(req, url, who, reply);
         if (url.pathname === '/api/days/challenge') return await answerChallenge(dayChallenges, req, who, DAYS, reply);
         if (url.pathname === '/api/days') return await answerDays(req, who, reply);
