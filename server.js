@@ -429,7 +429,8 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
     if (!take(who, rules)) return reply(429);
     if (!station.listed(key)) return reply(404);
     for (const [id, { at }] of challenges) if (at < Date.now() - CHALLENGE_AGE) challenges.delete(id);
-    if (challenges.size >= CHALLENGES_MAX) return reply(503);
+    // Turning people away would let a few networks keep everyone out. Dropping the oldest would let them push out whoever just asked.
+    if (challenges.size >= CHALLENGES_MAX) challenges.delete([...challenges.keys()][randomInt(challenges.size)]);
     const { challenge, secret } = makeChallenge(key);
     challenges.set(createHash('sha256').update(challenge).digest('hex'), { secret, sign: callSign(key), at: Date.now() });
     return reply(200, Buffer.from(challenge), 'application/octet-stream');
