@@ -77,7 +77,7 @@ const FILES = new Set(['index.html', 'guide.html', 'token.html', 'privacy.html',
 const kept = (file) => (/^(fonts|voice)\//.test(file) ? { 'Cache-Control': 'max-age=604800' } : {});
 const NOT_FOUND = readFileSync(new URL('404.html', PUBLIC));
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Resource-Policy': 'same-origin',

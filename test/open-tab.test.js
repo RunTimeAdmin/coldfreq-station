@@ -1,6 +1,7 @@
 // A page that stays open, runs on a computer whose clock is wrong, or gets used at an awkward moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as c from '../src/crypto.js';
 import { packSlot } from '../src/feed.js';
 import { closeVault, newLock, openVault } from '../src/vault.js';
@@ -144,6 +145,53 @@ test('an alert comes only when asked for and out of sight, and says nothing abou
     assert.equal(shown.length, 2, 'off again');
     page.close();
   } finally { delete globalThis.Notification; }
+});
+
+test('a freq makes a sound once, unless it is muted, and nothing extra is asked of the station', async () => {
+  let tones = 0;
+  const param = { setValueAtTime() {}, linearRampToValueAtTime() {} };
+  class Node { gain = param; connect(to) { return to; } start() { tones++; } stop() { setTimeout(() => this.onended?.(), 5); } }
+  Object.assign(globalThis, { OscillatorNode: Node, GainNode: class { gain = param; connect(to) { return to; } } });
+  globalThis.AudioContext = class { currentTime = 0; resume = async () => {}; suspend = async () => {}; };
+  try {
+    const { me, storage } = await account([]);
+    const queue = [];
+    let at = Math.floor(Date.now() / SLOT) - 6;
+    const open = () => openPage(storage, ({ path, since }) => {
+      if (path !== '/api/broadcasts') return { status: 204 };
+      const packet = since < at + 1 && queue.shift();
+      return { body: packet ? packSlot(at += 1, [packet]) : new Uint8Array(0) };
+    }, '');
+    let page = await open();
+    page.$('unlock-pass').value = PASS;
+    await page.$('unlock').submit();
+    const arrive = async (packet, shows) => {
+      const inbox = page.$('inbox').children.length, log = page.$('log').children.length;
+      queue.push(packet);
+      await until(() => (shows ? page.$('inbox').children.length > inbox : page.$('log').children.length > log));
+      await pause(50);
+    };
+    assert.equal(page.$('chime').hidden, false);
+    // Chrome asks for the icon again at the first sound, so it can't come from the station.
+    assert.equal(decodeURIComponent(page.icon.getAttribute('href')), `data:image/svg+xml,${readFileSync(new URL('../public/icon.svg', import.meta.url), 'utf8').replaceAll('\r', '').trim()}`);
+    page.click(); // the first one anywhere on the page lets it make sound
+    await arrive(c.seal(me.publicKey, 'one'), true);
+    assert.equal(tones, 4);
+    await arrive(c.seal(c.keysFromSeed(c.newSeed()).publicKey, 'not ours'), false);
+    await pause(1500);
+    assert.equal(tones, 4, 'once, and never for somebody else');
+    assert.deepEqual([...new Set(page.requests.map((r) => r.path))].filter((path) => /voice|wav|mp3|sound/.test(path)), []);
+    page.$('chime').onclick();
+    await arrive(c.seal(me.publicKey, 'two'), true);
+    assert.equal(tones, 4, 'muted');
+    page.close();
+    page = await open();
+    assert.match(page.$('chime').textContent, /Turn on/, 'still muted after a reload');
+    page.$('chime').onclick();
+    await pause(20);
+    assert.equal(tones, 8, 'turning it on plays it');
+    page.close();
+  } finally { for (const name of ['AudioContext', 'OscillatorNode', 'GainNode']) delete globalThis[name]; }
 });
 
 test('locking wipes the key, keeps what was saved and needs the passphrase again', async () => {

@@ -108,6 +108,42 @@ export function stopRadio() {
   setTimeout(() => old.close().catch(() => {}), 500);
 }
 
+// ---- the sound for a freq that opened: F in Morse code, dot dot dash dot
+
+const MORSE_F = [[0, 1], [2, 1], [4, 3], [8, 1]]; // start and length, in dots
+const DOT = 0.08;
+let bell; // apart from the radio, which may be off
+let ringing = false;
+
+// Phones only let a page make sound later if it starts during a tap.
+export function readyChime() {
+  if (bell || typeof AudioContext === 'undefined') return;
+  bell = new AudioContext();
+  bell.resume().then(() => { if (!ringing) return bell.suspend(); }).catch(() => {});
+}
+
+// Made here and never downloaded. A request at this moment would tell the station which broadcast was ours.
+export async function chime() {
+  if (!bell || ringing) return;
+  ringing = true;
+  try { await bell.resume(); } catch (err) { ringing = false; throw err; }
+  const from = bell.currentTime + 0.05;
+  let tone;
+  for (const [start, length] of MORSE_F) {
+    const at = from + start * DOT, end = at + length * DOT;
+    tone = new OscillatorNode(bell, { frequency: 700 });
+    const env = new GainNode(bell, { gain: 0 });
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(0.25, at + 0.008); // soft edges, or it clicks
+    env.gain.setValueAtTime(0.25, end - 0.008);
+    env.gain.linearRampToValueAtTime(0, end);
+    tone.connect(env).connect(bell.destination);
+    tone.start(at);
+    tone.stop(end);
+  }
+  tone.onended = () => { ringing = false; bell.suspend().catch(() => {}); };
+}
+
 // Queue the rest of this slot, starting from how far into it we already are.
 // The intro takes the place of the second round of the call and the preamble.
 export function playSlot(groups, elapsed, intro) {
