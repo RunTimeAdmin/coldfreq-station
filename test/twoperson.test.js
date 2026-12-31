@@ -21,7 +21,7 @@ test('two-person drop opens only when both halves are combined', () => {
 });
 
 test('two-person packets fit inside standard X-Wing packets', () => {
-  const { packetA, packetB } = makeTwoPerson('Command post test message.');
+  const { packetA, packetB } = makeTwoPerson('Command post test message.', 2);
   const ann = c.keysFromSeed(c.newSeed());
   const bob = c.keysFromSeed(c.newSeed());
   const sealedA = c.seal(ann.publicKey, packetA);
@@ -33,16 +33,16 @@ test('two-person packets fit inside standard X-Wing packets', () => {
   assert.equal(combineTwoPerson(envA, envB.shareHex), 'Command post test message.');
 });
 
-test('the longest message fits exactly, and every message is the same size', () => {
+test('halves from before daily keys still open, and every one is the same size', () => {
   const longest = 'é'.repeat(342) + 'x'; // 685 bytes
   assert.equal(c.textSize(longest), TWO_PERSON_MAX);
   for (const text of ['', 'a', '🚢 at noon', longest]) {
-    const { packetA, packetB } = makeTwoPerson(text);
+    const { packetA, packetB } = makeTwoPerson(text, 2);
     assert.equal(packetA.length, c.TEXT_MAX);
     assert.equal(packetB.length, c.TEXT_MAX);
     assert.equal(combineTwoPerson(parseTwoPerson(packetA), parseTwoPerson(packetB).shareHex), text);
   }
-  assert.throws(() => makeTwoPerson(`${longest}x`), /too long/);
+  assert.throws(() => makeTwoPerson(`${longest}x`, 2), /too long/);
 });
 
 test('the shorter halves fill a freq locked with a daily key exactly, and open', () => {
@@ -50,16 +50,16 @@ test('the shorter halves fill a freq locked with a daily key exactly, and open',
   assert.equal(c.textSize(longest), TWO_PERSON_DAILY_MAX);
   const today = dayAt(Date.now()), days = startDays(today), ann = c.keysFromSeed(c.newSeed());
   for (const text of ['', '🚢 at noon', longest]) {
-    const { packetA, packetB } = makeTwoPerson(text, 3);
+    const { packetA, packetB } = makeTwoPerson(text);
     assert.deepEqual([packetA.length, packetB.length], [DAILY_TEXT_MAX, DAILY_TEXT_MAX]);
     const packet = sealDaily(ann.publicKey, dayKey(days, today).publicKey, today, packetA);
     const half = parseTwoPerson(openDaily(c.open(ann.secretKey, packet).daily, days).text);
     assert.equal(combineTwoPerson(half, parseTwoPerson(packetB).shareHex), text);
     assert.equal(combineTwoPerson(half, half.shareHex), null);
   }
-  assert.throws(() => makeTwoPerson(`${longest}x`, 3), /too long/);
+  assert.throws(() => makeTwoPerson(`${longest}x`), /too long/);
   // The two sizes can't stand in for each other.
-  const { packetA } = makeTwoPerson('hello', 3);
+  const { packetA } = makeTwoPerson('hello');
   for (const bad of [packetA.replace('|3|', '|2|'), packetA.slice(0, -1), `${packetA}A`, packetA.replace('|3|', '|4|')]) assert.equal(parseTwoPerson(bad), null);
 });
 
@@ -71,7 +71,7 @@ test('messages from the first version still open', () => {
 });
 
 test('a damaged drop is not taken for one, or does not open', () => {
-  const { packetA, halfB } = makeTwoPerson('hello');
+  const { packetA, halfB } = makeTwoPerson('hello', 2);
   for (const bad of ['', 'CF2P|2|', packetA.slice(0, -1), `${packetA}A`, packetA.replace('|2|', '|3|'), packetA.replace('|2|', '|1|'), packetA.replace('|A|', '|C|'), `${packetA.slice(0, -1)}=`, `${packetA}|x`]) assert.equal(parseTwoPerson(bad), null);
   const flipped = parseTwoPerson(packetA.slice(0, 500) + (packetA[500] === 'A' ? 'B' : 'A') + packetA.slice(501));
   assert.equal(combineTwoPerson(flipped, halfB), null);

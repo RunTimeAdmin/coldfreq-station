@@ -58,7 +58,7 @@ The locks are X-Wing (ML-KEM-768 with X25519) and ChaCha20-Poly1305, from Paul M
 | Who a message is for | Yes, apart from some [small leaks](docs/how-it-works.md#what-can-still-leak) |
 | Who sent it | Hidden from listeners. The station sees the internet address that sent it, unless you reach it over [Tor](SELF-HOSTING.md#6-tor-onion-service). |
 | Your saved key, contacts and messages | Encrypted in the browser under your passphrase |
-| Old messages, if your recovery key is stolen | Yes, two to three days after they were sent, if they were locked with a [daily key](docs/how-it-works.md#daily-keys) and you've unlocked since. Two-person messages and Send by words aren't. |
+| Old messages, if your recovery key is stolen | Yes, two to three days after they were sent, if they were locked with a [daily key](docs/how-it-works.md#daily-keys) and you've unlocked since. Send by words isn't. |
 | You, if the server is taken over | **Not on the website.** It could send altered code that copies your key. |
 
 The last row is the weak spot of nearly every encrypted web app. The [browser extension](docs/extension.md), now in the [Chrome Web Store](https://chromewebstore.google.com/detail/coldfreq/afjjdciciammnefpenoomhkgakecphob), fixes most of it by carrying its own copy of the code, so the station only supplies data.

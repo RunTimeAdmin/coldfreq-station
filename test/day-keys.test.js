@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/crypto.js';
 import { createServer, createStation } from '../server.js';
+import { TWO_PERSON_DAILY_MAX, combineTwoPerson, parseTwoPerson } from '../src/twoperson.js';
 import { DAILY_TEXT_MAX, DAYS_AHEAD, DAYS_KEPT, DAY_RECORD, dayAt, dayId, dayKey, lockTo, moveDays, openDaily, packDayPost, packDayTable, packDays, publicDays, readDayTable, readDays, sealDaily, startDays } from '../src/day-keys.js';
 import { makeChallenge } from '../src/names.js';
 import { makeBackup, openBackup } from '../src/backup.js';
@@ -388,6 +389,34 @@ async function send(to, { table = tableOf([]), keys = [to.publicKey], contact = 
   page.close();
   return { ...result, contacts: (await openVault(PASS, JSON.parse(storage.get('ns-vault')))).data.contacts };
 }
+// Sends one two-person message, trying again for each extra round. A round says what the station's table holds and what it answers.
+async function sendTwo(people, rounds, { contacts = [], text = 'meet at noon' } = {}) {
+  let round, packets;
+  const saved = contacts.map((x, i) => ({ name: `Friend ${i}`, sign: x.sign, daily: true }));
+  const storage = new Map([['ns-vault', JSON.stringify(closeVault(lock, { seed: seedText(c.newSeed()), inbox: [], erased: [], contacts: saved, days: packDays(startDays(today() - DAYS_KEPT)) }))]]);
+  const page = await openPage(storage, ({ path, body }) => {
+    if (path === '/api/keys' && !body) return { body: Buffer.concat(people.map((x) => x.publicKey)) };
+    if (path === '/api/days' && !body) return { body: round?.table ?? tableOf([]) };
+    if (path === '/api/send') { packets.push(body); return { status: round.answers?.[packets.length - 1] ?? 202 }; }
+    return path === '/api/broadcasts' ? { body: new Uint8Array(0) } : { status: 204 };
+  });
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await new Promise((r) => setTimeout(r, 150));
+  Object.assign(page.$('two-person-toggle'), { checked: true });
+  page.$('to').value = people[0].sign;
+  page.$('to2').value = people[1].sign;
+  page.$('text').value = text;
+  const seen = [];
+  for (round of rounds) {
+    packets = [];
+    const from = page.requests.length;
+    await page.$('send').submit();
+    seen.push({ packets, requests: page.requests.slice(from).map((r) => r.path), note: page.$('send-note').textContent, left: page.$('text').value });
+  }
+  page.close();
+  return { seen, contacts: (await openVault(PASS, JSON.parse(storage.get('ns-vault')))).data.contacts };
+}
 const ASKS = ['/api/keys/index', '/api/keys', '/api/days', '/api/send'];
 
 test('a freq uses the daily key if there is one, and says so if not', async () => {
@@ -446,6 +475,49 @@ test('the longest freq fits a daily key, with room for a proof and a signature',
   const both = lockTo(ann.publicKey, false, readDayTable(table), 'hi', () => new Uint8Array(16).fill(1), (to) => { assert.deepEqual(to, ann.publicKey); return new Uint8Array(33).fill(2); });
   assert.ok(both.daily);
   assert.equal(openDaily(c.open(ann.secretKey, both.packet).daily, days).text, 'hi');
+});
+
+test('each half of a two-person message uses that person\'s daily key, and the page says so if one has none', async () => {
+  const [ann, bob] = [person(), person()], [annDays, bobDays] = [startDays(today()), startDays(today())];
+  const row = [[ann, pub(today(), annDays)], [bob, pub(today(), bobDays)]];
+  const text = 'x'.repeat(TWO_PERSON_DAILY_MAX);
+  const both = await sendTwo([ann, bob], [{ table: tableOf(row) }], { text, contacts: [ann, bob] });
+  const [a, b] = both.seen[0].packets.map((p, i) => c.open([ann, bob][i].secretKey, p));
+  assert.ok(a.daily && b.daily && a.text === undefined && b.text === undefined, 'the permanent keys only open the outer layer');
+  const half = parseTwoPerson(openDaily(a.daily, annDays).text), other = parseTwoPerson(openDaily(b.daily, bobDays).text);
+  assert.equal(combineTwoPerson(half, other.shareHex), text);
+  assert.doesNotMatch(both.seen[0].note, /daily key/);
+  assert.equal(both.seen[0].left, '');
+  assert.match((await sendTwo([ann, bob], [{ table: tableOf(row) }], { text: `${text}x` })).seen[0].note, /too long/);
+  const one = await sendTwo([ann, bob], [{ table: tableOf([row[0]]) }]);
+  assert.ok(c.open(ann.secretKey, one.seen[0].packets[0]).daily);
+  assert.ok(parseTwoPerson(c.open(bob.secretKey, one.seen[0].packets[1]).text));
+  assert.match(one.seen[0].note, /locked into 2 packets.*went out without a daily key/);
+  assert.deepEqual(one.seen[0].requests, both.seen[0].requests);
+  // The station hides the keys, keeps the packet and says no, then has the keys after all.
+  const sly = await sendTwo([ann, bob], [{ answers: [500] }, { table: tableOf(row) }]);
+  assert.ok(sly.seen[1].packets.every((p, i) => c.open([ann, bob][i].secretKey, p).daily));
+  assert.match(sly.seen[1].note, /went out without a daily key/);
+});
+
+test('if a daily key goes missing for one half, neither half is sent', async () => {
+  const [ann, bob] = [person(), person()], [annDays, bobDays] = [startDays(today()), startDays(today())];
+  const [annRow, bobRow] = [[ann, pub(today(), annDays)], [bob, pub(today(), bobDays)]];
+  const opens = (packets) => packets.map((p) => Boolean(c.open(ann.secretKey, p) || c.open(bob.secretKey, p)));
+  for (const [table, who] of [[tableOf([bobRow]), /for officer A,/], [tableOf([annRow]), /for officer B,/], [tableOf([]), /for either of them,/], [tableOf([annRow, [bob, new Uint8Array(32)]]), /for officer B,/]]) {
+    const { seen: [got] } = await sendTwo([ann, bob], [{ table }], { contacts: [ann, bob] });
+    assert.deepEqual(opens(got.packets), [false, false]);
+    assert.deepEqual(got.requests, [...ASKS, '/api/send']);
+    assert.match(got.note, who);
+    assert.equal(got.left, 'meet at noon');
+  }
+  // Ann's half got through, so hers going missing afterwards doesn't hold up Bob's. Bob's going missing does.
+  const all = tableOf([annRow, bobRow]);
+  const late = await sendTwo([ann, bob], [{ table: all, answers: [202, 500] }, { table: tableOf([annRow]) }, { table: tableOf([bobRow]) }], { contacts: [ann, bob] });
+  assert.deepEqual(late.seen.map((r) => r.packets.length), [2, 2, 2]);
+  assert.match(late.seen[1].note, /so the other half wasn't sent/);
+  assert.deepEqual([opens(late.seen[1].packets), opens(late.seen[2].packets).filter(Boolean).length], [[false, false], 1]);
+  assert.match(late.seen[2].note, /locked into 2 packets/);
 });
 
 test('locking takes as long whether or not there is a daily key', () => {

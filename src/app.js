@@ -8,7 +8,7 @@ import { moveFocus } from './focus.js';
 import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
 import { startExercise } from './exercise-view.js';
-import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
+import { TWO_PERSON_DAILY_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { checkSigner, claimedSigner, makeSigner } from './signer.js';
 import { newWords, readWords, wordKeys } from './words.js';
@@ -1245,11 +1245,11 @@ function keepKeys(keys) {
   contacts = contacts.map((x) => (!x.key && keys.get(x.sign) ? { ...x, key: hex(keys.get(x.sign)) } : x));
   saveVault();
 }
-// The same for a freq that's about to go, plus that they have a daily key, so we notice if it goes missing. Before sending, or a station
+// The same for a freq that's about to go, plus who has a daily key, so we notice if it goes missing. Before sending, or a station
 // could refuse the freq, leave the key out and get the same words without it. It always saves, or the time would show there was something new.
-function keepForSend(keys, daily = false) {
+function keepForSend(keys, daily) {
   if (!me) return;
-  contacts = contacts.map((x) => (keys.get(x.sign) ? { ...x, key: x.key ?? hex(keys.get(x.sign)), ...(daily && { daily }) } : x));
+  contacts = contacts.map((x) => (keys.get(x.sign) ? { ...x, key: x.key ?? hex(keys.get(x.sign)), ...(daily.has(x.sign) && { daily: true }) } : x));
   saveVault();
 }
 
@@ -1302,7 +1302,7 @@ const isByWords = () => $('by-words').checked;
 const answering = () => (me && isByWords() && $('answer-too').checked ? answerLine(me.sign) : '');
 const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
 const left = () => {
-  const budget = isByWords() ? c.TEXT_MAX - answering().length : isTwoPerson() ? TWO_PERSON_MAX : DAILY_TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
+  const budget = isByWords() ? c.TEXT_MAX - answering().length : isTwoPerson() ? TWO_PERSON_DAILY_MAX : DAILY_TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
   return budget - c.textSize($('text').value);
 };
 $('text').oninput = () => {
@@ -1335,13 +1335,6 @@ if ($('two-person-toggle')) {
   };
 }
 
-// Seals to a key nobody has when we have none, and does the same work either way, so the station can't time which it was.
-// For the halves of a two-person message, which fill the packet and leave no room for a daily key.
-// shortcut: they stay on the permanent key, make them 19 bytes shorter once the published extension can read that size.
-function sealTo(key, text) {
-  const spare = c.keysFromSeed(c.newSeed()).publicKey;
-  return c.seal(key ?? spare, text);
-}
 $('sign-as').onchange = () => $('text').oninput();
 
 // The station's call sign list, in blocks. It's kept until the page closes, so sending again only downloads the blocks that changed.
@@ -1420,6 +1413,7 @@ $('send').onsubmit = async (e) => {
     // So always go through the whole list, always seal something new, and always send it.
     let key = wordKey ?? knownKey(to);
     let key2 = twoP ? knownKey(to2) : null;
+    const hadDaily = (sign) => contacts.some((x) => x.sign === sign && x.daily);
     for (const { keys, signs } of keyList) {
       signs.forEach((s, i) => {
         if (s === to) key = keys[i].slice();
@@ -1434,20 +1428,25 @@ $('send').onsubmit = async (e) => {
       note('send-note', 'Solving anti-flood stamp and sealing 2 packets');
       if (!(drop && drop.text === text && drop.to === to && drop.to2 === to2)) {
         const { dropId, packetA, packetB } = makeTwoPerson(text);
-        drop = { text, to, to2, dropId, halves: [packetA, packetB], through: [false, false], first: 0 };
+        drop = { text, to, to2, dropId, halves: [packetA, packetB], through: [false, false], plain: false, first: 0 };
       }
       // Every try sends two new packets, with filler for a half that already got through or can't be sent.
       // Sending an old packet again, or only one, would tell a station that refuses packets and hides names who this is for.
-      const real = Boolean(key && key2);
+      // Both halves are locked for real and as filler every time, so the work doesn't show which one goes out.
+      const locks = [[to, key], [to2, key2]].map(([sign, k], i) => lockTo(k, hadDaily(sign), dayTable, drop.halves[i]));
+      const filler = drop.halves.map((half) => lockTo(null, false, dayTable, half));
+      const refused = locks.map((l, i) => (drop.through[i] ? null : l.refused));
+      const real = !refused.some(Boolean);
       const useful = drop.through.map((done) => real && !done);
-      const packets = [key, key2].map((k, i) => sealTo(useful[i] ? k : null, drop.halves[i]));
-      keepForSend(new Map([[to, key], [to2, key2]]));
+      const packets = locks.map((l, i) => (useful[i] ? l : filler[i]).packet);
+      keepForSend(new Map([[to, key], [to2, key2]]), new Set([to, to2].filter((_, i) => locks[i].daily)));
       // The one that failed last time goes first, or filler could use up the only send we have left.
       for (const i of drop.first ? [1, 0] : [0, 1]) {
         const packet = packets[i];
         drop.first = i;
         const id = hex(c.fingerprint(packet));
         if (useful[i]) sent.add(id);
+        if (useful[i] && !locks[i].daily) drop.plain = true; // now, since a station that says no can still keep it
         const { status } = await postPacket(packet);
         if (status === 202 && useful[i]) drop.through[i] = true;
         if (status !== 202) {
@@ -1459,18 +1458,21 @@ $('send').onsubmit = async (e) => {
           throw new Error();
         }
       }
-      const { dropId } = drop;
+      const { dropId, plain } = drop;
       if (real) drop = null;
+      if (!real && !refused.includes('unlisted')) {
+        const who = refused.every(Boolean) ? 'either of them' : refused[0] ? 'officer A' : 'officer B';
+        return note('send-note', `The station has no working daily key for ${who}, though it should, so ${drop.through.includes(true) ? 'the other half' : 'your message'} wasn't sent. They may not have unlocked ColdFreq for a month, or the station lost it or is hiding it. Ask them to unlock ColdFreq, then try again.`);
+      }
       if (!real) return note('send-note', "One of those call signs isn't on the station's list. Check them for typos, or ask that person to unlock ColdFreq or send you their full invite link.");
       clearText();
-      return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.${waiting()}`);
+      return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.${waiting()}${plain ? " At least one half went out without a daily key, so a recovery key stolen later could still open that half." : ''}`);
     }
     // Proofs use this device's clock. The station could set its own ahead and air the message days later.
     note('send-note', 'Solving anti-flood stamp and locking packet');
     const sentSlot = Math.floor(Date.now() / 1000 / c.SLOT_SECONDS);
-    const had = contacts.some((x) => x.sign === to && x.daily);
-    const { packet, daily, refused } = lockTo(key, had, dayTable, text + ending, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
-    keepForSend(new Map([[to, key]]), daily);
+    const { packet, daily, refused } = lockTo(key, hadDaily(to), dayTable, text + ending, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
+    keepForSend(new Map([[to, key]]), new Set(daily ? [to] : []));
     const id = hex(c.fingerprint(packet));
     sent.add(id);
     const { status } = await postPacket(packet);
