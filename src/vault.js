@@ -24,10 +24,14 @@ export function closeVault({ salt, key }, data) {
 
 // Returns { lock, data }, or null for a wrong passphrase or a damaged vault.
 export async function openVault(pass, vault) {
-  let salt, nonce, box;
-  try { [salt, nonce, box] = [vault.salt, vault.nonce, vault.box].map(hexToBytes); } catch { return null; }
-  const key = await derive(pass, salt); // throws if the device is out of memory, which isn't a wrong passphrase
+  let salt;
+  try { salt = hexToBytes(vault.salt); } catch { return null; }
+  return openWithKey(await derive(pass, salt), vault); // derive throws if the device is out of memory, which isn't a wrong passphrase
+}
+
+export function openWithKey(key, vault) {
   try {
+    const [salt, nonce, box] = [vault.salt, vault.nonce, vault.box].map(hexToBytes);
     const plain = xchacha20poly1305(key, nonce, salt).decrypt(box);
     return { lock: { salt, key }, data: JSON.parse(new TextDecoder().decode(plain)) };
   } catch {

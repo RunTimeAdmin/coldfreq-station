@@ -328,6 +328,7 @@
         <form id="unlock">
           <p>Your call sign is locked. New messages will open once you unlock it.</p>
           <p id="away-locked" class="hint" hidden>Alerts are still on, so your key is in the browser's memory. <button id="away-stop" type="button">Stop and forget the key</button></p>
+          <button id="unlock-passkey" class="primary" type="button" hidden>Unlock with Face ID or fingerprint</button>
           <label for="unlock-pass">Passphrase</label>
           <input id="unlock-pass" type="password" autocomplete="current-password" required>
           <button id="unlock-button" class="primary" type="submit">Unlock</button>
@@ -369,6 +370,7 @@
           <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
           <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
+          <button id="passkey" type="button" aria-expanded="false" aria-controls="passkey-box" hidden>Use Face ID or fingerprint</button>
           <button id="burn" class="danger" type="button">Delete</button>
         </div>
         <div id="qr-box" hidden>
@@ -379,6 +381,14 @@
         <div id="backup-box" hidden>
           <p id="backup-key" class="mono key"></p>
           <p class="hint">Anyone with this key can read your messages. If you lose it, nobody can get it back.</p>
+        </div>
+        <div id="passkey-box" hidden>
+          <p>Unlock with your face or fingerprint on this device. Your passphrase still works too.</p>
+          <ul class="hint">
+            <li>Your device's PIN or password can usually open it as well, so anyone who knows that and has your device can read your freqs.</li>
+            <li>A ColdFreq entry shows up in your device's passwords and may sync to your other devices. It can't open anything without what's saved in this browser.</li>
+          </ul>
+          <button id="passkey-button" class="primary" type="button">Turn it on</button>
         </div>
         <form id="change" hidden>
           <label for="old-pass">Current passphrase</label>

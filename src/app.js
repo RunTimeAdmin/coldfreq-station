@@ -5,6 +5,7 @@ import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
 import { UNLOCKED, startWatch, stopWatch, watching } from './watch.js';
 import { moveFocus } from './focus.js';
+import { addPasskey, canUsePasskey, fitsVault, makePasskey, openWithPasskey } from './passkey.js';
 import { ICON } from './icon.js';
 import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
@@ -843,6 +844,7 @@ function drawKept() {
   for (const id of ['lock-now', 'save-backup', 'change-pass']) $(id).hidden = !lock;
   drawNames();
   drawAlerts();
+  drawPasskey();
 }
 window.addEventListener('beforeunload', (e) => { if (me && !lock) { e.preventDefault(); e.returnValue = true; } }); // Chrome before 119 only knows the second
 
@@ -963,14 +965,25 @@ async function keepSign(pass) {
   if (listed || await register()) note('sign-note', `Your call sign is saved. ${KEEP_KEY}`);
 }
 
-$('unlock').onsubmit = async (e) => {
+$('unlock').onsubmit = (e) => {
   e.preventDefault();
-  $('unlock-button').disabled = true;
+  return unlock(() => openVault($('unlock-pass').value, store.get('vault')), "That passphrase didn't work. Try again.");
+};
+const PASSKEY_FAILED = "That didn't unlock it. Try again, or type your passphrase.";
+$('unlock-passkey').onclick = () => unlock((signal) => openWithPasskey(store.get('passkey'), store.get('vault'), signal).catch(() => null), PASSKEY_FAILED, true);
+
+let unlocking = null; // the newest try. A passphrase takes over from a device prompt that's still open, or one that hangs would lock them out.
+async function unlock(open, failed, byDevice = false) {
+  unlocking?.abort();
+  const mine = unlocking = new AbortController();
+  $('unlock-button').disabled = !byDevice;
+  $('unlock-passkey').disabled = true;
   note('sign-note', 'Unlocking');
   try {
-    const found = await openVault($('unlock-pass').value, store.get('vault'));
-    if (burned) return; // deleted while we were working
-    if (!found) return note('sign-note', "That passphrase didn't work. Try again.");
+    const found = await open(mine.signal);
+    if (mine !== unlocking) return;
+    if (burned || me) return note('sign-note', ''); // deleted or restored another way while we were working
+    if (!found) return note('sign-note', failed);
     $('unlock').reset();
     lock = found.lock;
     ({ erased, contacts = [] } = found.data); // vaults from before contacts have none
@@ -984,9 +997,62 @@ $('unlock').onsubmit = async (e) => {
   } catch {
     return note('sign-note', "This browser ran out of memory. Close some tabs and try again.");
   } finally {
-    $('unlock-button').disabled = false;
+    if (mine === unlocking) $('unlock-button').disabled = $('unlock-passkey').disabled = false;
   }
   await register();
+}
+
+// ---- Face ID or a fingerprint in place of the passphrase, only on the website
+
+let canPasskey = false;
+let newPasskey = null; // made, but not proven to work yet
+let checks = 0;        // how often proving it has failed
+const passkeyOn = () => fitsVault(store.get('passkey'), store.get('vault'));
+if (!STATION) canUsePasskey().then((can) => { canPasskey = can; drawPasskey(); });
+
+function drawPasskey() {
+  const on = passkeyOn();
+  $('unlock-passkey').hidden = !on;
+  $('passkey').hidden = !lock || !(on || canPasskey);
+  $('passkey').textContent = on ? 'Turn off Face ID and fingerprint' : 'Use Face ID or fingerprint';
+  if (on || !lock) $('passkey-box').hidden = true;
+  $('passkey').setAttribute('aria-expanded', String(!$('passkey-box').hidden));
+  $('passkey-button').textContent = newPasskey ? 'Check it and finish' : 'Turn it on';
+}
+
+$('passkey').onclick = () => {
+  if (passkeyOn()) {
+    store.drop('passkey');
+    note('sign-note', "Face ID and fingerprint are off for this call sign. You can delete the ColdFreq entry from your device's passwords too.");
+  } else $('passkey-box').hidden = !$('passkey-box').hidden;
+  drawPasskey();
+};
+
+$('passkey-button').onclick = async () => {
+  const using = lock;
+  $('passkey-button').disabled = true;
+  note('sign-note', 'Follow what your device asks. It asks twice, to check that it works.');
+  try {
+    newPasskey ??= await makePasskey();
+    const saved = newPasskey && await addPasskey(newPasskey, using);
+    if (lock !== using) return; // locked, deleted or a new passphrase while the device was asking
+    if (!saved) {
+      newPasskey = null;
+      return note('sign-note', "This device or browser can't unlock ColdFreq that way yet. Nothing was changed, and your passphrase works as before. You can delete the ColdFreq entry from your device's passwords.");
+    }
+    try { store.set('passkey', saved); } catch { return note('sign-note', "This browser is out of space, so that couldn't be saved. Free up some space and try again."); }
+    newPasskey = null;
+    moveFocus($('passkey'), $('passkey-box'));
+    note('sign-note', 'Done. Next time, unlock with Face ID or your fingerprint. Your passphrase still works, so keep it.');
+  } catch {
+    // Some browsers want a fresh press for the second question.
+    if (newPasskey && ++checks > 2) newPasskey = null; // deleted from the device, or it never will work
+    if (!newPasskey) checks = 0;
+    note('sign-note', newPasskey ? 'Almost there. Press Check it and finish.' : "That didn't turn on. Nothing was changed.");
+  } finally {
+    $('passkey-button').disabled = false;
+    drawPasskey();
+  }
 };
 
 $('forgot').onclick = () => { show('no-sign'); $('make').hidden = true; $('have-key').open = true; $('seed').focus(); };
@@ -1107,13 +1173,17 @@ $('change').onsubmit = async (e) => {
   if (problem) return note('sign-note', problem);
   $('change-button').disabled = $('change-pass').disabled = true;
   note('sign-note', 'Changing your passphrase');
+  let done;
   try {
     // Ask for the old one, so someone at an unlocked page can't lock the owner out.
     if (!await openVault($('old-pass').value, store.get('vault'))) return note('sign-note', "That isn't your current passphrase. Nothing was changed.");
     const fresh = await newLock(pass);
     if (!me) return; // deleted while we were working
+    const had = passkeyOn();
     writeVault(fresh); // what's in memory now, so a message that arrived meanwhile is kept
     lock = fresh;
+    store.drop('passkey'); // it opens the old one
+    done = `Passphrase changed. Use the new one next time you open this page.${had ? ' Face ID and fingerprint are off now, and you can turn them on again.' : ''}`;
   } catch {
     return note('sign-note', "This browser couldn't save the change, so your old passphrase still works. Free up some space or memory and try again.");
   } finally {
@@ -1121,7 +1191,8 @@ $('change').onsubmit = async (e) => {
   }
   moveFocus($('change-pass'), $('change'));
   showChange(false);
-  note('sign-note', 'Passphrase changed. Use the new one next time you open this page.');
+  drawPasskey();
+  note('sign-note', done);
 };
 
 function dropKeys() {
@@ -1156,7 +1227,7 @@ const burn = () => {
   if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but only a backup file brings back the contacts.")) return;
   dropKeys();
   burned = true; // an unlock still running must not save anything again either
-  for (const k of ['vault', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts', 'away']) store.drop(k);
+  for (const k of ['vault', 'passkey', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts', 'away']) store.drop(k);
   forgetAndReload();
 };
 $('burn').onclick = $('burn-locked').onclick = burn;
@@ -1815,6 +1886,7 @@ function begin() {
   const plain = readRecoveryKey(store.get('seed') ?? '')?.seed;
   if (store.get('vault')) {
     show('locked');
+    drawPasskey();
     if (canWatch) watching().then((on) => { $('away-locked').hidden = !on; });
     if (history.state?.locked) {
       history.replaceState(null, '');
