@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from '../src/twoperson.js';
+import { TWO_PERSON_DAILY_MAX, TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from '../src/twoperson.js';
 import * as c from '../src/crypto.js';
+import { DAILY_TEXT_MAX, dayAt, dayKey, openDaily, sealDaily, startDays } from '../src/day-keys.js';
 
 test('two-person drop opens only when both halves are combined', () => {
   const { dropId, packetA, packetB } = makeTwoPerson('Launch window opens at 04:00 UTC.');
@@ -42,6 +43,24 @@ test('the longest message fits exactly, and every message is the same size', () 
     assert.equal(combineTwoPerson(parseTwoPerson(packetA), parseTwoPerson(packetB).shareHex), text);
   }
   assert.throws(() => makeTwoPerson(`${longest}x`), /too long/);
+});
+
+test('the shorter halves fill a freq locked with a daily key exactly, and open', () => {
+  const longest = 'é'.repeat(335) + 'x'; // 671 bytes
+  assert.equal(c.textSize(longest), TWO_PERSON_DAILY_MAX);
+  const today = dayAt(Date.now()), days = startDays(today), ann = c.keysFromSeed(c.newSeed());
+  for (const text of ['', '🚢 at noon', longest]) {
+    const { packetA, packetB } = makeTwoPerson(text, 3);
+    assert.deepEqual([packetA.length, packetB.length], [DAILY_TEXT_MAX, DAILY_TEXT_MAX]);
+    const packet = sealDaily(ann.publicKey, dayKey(days, today).publicKey, today, packetA);
+    const half = parseTwoPerson(openDaily(c.open(ann.secretKey, packet).daily, days).text);
+    assert.equal(combineTwoPerson(half, parseTwoPerson(packetB).shareHex), text);
+    assert.equal(combineTwoPerson(half, half.shareHex), null);
+  }
+  assert.throws(() => makeTwoPerson(`${longest}x`, 3), /too long/);
+  // The two sizes can't stand in for each other.
+  const { packetA } = makeTwoPerson('hello', 3);
+  for (const bad of [packetA.replace('|3|', '|2|'), packetA.slice(0, -1), `${packetA}A`, packetA.replace('|3|', '|4|')]) assert.equal(parseTwoPerson(bad), null);
 });
 
 test('messages from the first version still open', () => {
