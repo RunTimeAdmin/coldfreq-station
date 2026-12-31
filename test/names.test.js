@@ -77,6 +77,8 @@ test('names are letters only, and look-alikes count as the same name', () => {
   assert.notEqual(skeleton('NIGHTOWL'), skeleton('NIGHTHAWK'));
   const blocked = parseBlocklist('# words\nbadword\n=EXACT\n');
   assert.deepEqual(['MYBADWORD', 'EXACT', 'EXACTLY', 'COLDFREQHELP', 'NIGHTOWL'].map(blocked), [true, true, false, true, false]);
+  for (const near of ['COLDFREEQ', 'KOLDFREQ', 'COLDFRQ', 'COLDFERQ', 'OLDFREQ', 'RUNTIMEADMN', 'RVNTIMEADMIM', 'ADMYN']) assert.ok(blocked(near), `${near} is one slip away`);
+  for (const fine of ['OLDFREAKY', 'COLDFRONT', 'BADWARD', 'SUPERMAN', 'ADMIRAL', 'STALLION']) assert.ok(!blocked(fine), fine);
   assert.throws(() => parseBlocklist('two words'), /isn't a word/);
 });
 
