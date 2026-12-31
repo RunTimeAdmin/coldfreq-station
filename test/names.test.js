@@ -1,5 +1,6 @@
 import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, createStation } from '../server.js';
 import { createNames, parseBlocklist } from '../names.js';
-import { BURN_ACCOUNT, MINT, createPricer, keepPrice, readBurns, readSupply, unitsBurned } from '../burns.js';
+import { BURN_ACCOUNT, MINT, createPricer, keepPrice, readBurns, readSupply, solana, unitsBurned } from '../burns.js';
 import * as c from '../src/crypto.js';
 import { NAMES_MAX, NAME_USD, TAG_SIZE, answerChallenge, claimCode, cleanName, codeHash, formatAmount, packTable, readTable, skeleton } from '../src/names.js';
 import { checkSigner, claimedSigner, makeSigner, sharedKey } from '../src/signer.js';
@@ -86,7 +87,7 @@ test('the page works out call signs itself and skips a table entry that breaks t
   assert.equal(readTable(new Uint8Array(3)).byName.size, 0);
 });
 
-const readySation = (now = Date.now()) => { const names = createNames(':memory:'); names.setPrice(0.0000025, now); return names; };
+const readySation = (now = Date.now()) => { const names = createNames(':memory:'); names.setPrice(0.0000025, now); names.setRead(now); return names; };
 
 test('a burn of the exact amount pays for one name, once, even after a restart', async () => {
   const now = Date.now();
@@ -141,11 +142,62 @@ test('a transaction that cannot be read stops the reader there, and nothing is s
   names.close();
 });
 
+test('a busy burn account with the longest memos does not stop the reader, and a busy or dropped answer is only a pause', async (t) => {
+  const now = Date.now();
+  const names = readySation(now);
+  const { units } = names.order('a', now);
+  const memo = `[4000] ${'\u0001'.repeat(4000)}`; // six bytes each once it's JSON, and longer than a transaction can hold
+  const txs = [{ sig: 'paid', tx: burnTx(units, { at: now }) }, ...Array.from({ length: 450 }, (_, i) => ({ sig: `m${i}`, tx: burnTx(0, { at: now }) }))];
+  let asked = 0;
+  const server = createHttpServer(async (req, res) => {
+    let body = '';
+    for await (const part of req) body += part;
+    asked++;
+    if (asked === 3) { res.statusCode = 429; return res.end(); }
+    if (asked === 5) return req.socket.destroy();
+    const { method, params } = JSON.parse(body);
+    const got = await chain(txs)(method, params);
+    res.end(JSON.stringify({ result: Array.isArray(got) ? got.map((x) => ({ ...x, memo })) : got }));
+  }).listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}`;
+  assert.deepEqual(await readBurns(names, solana(url, 1), now), { read: 451, matched: 1 });
+  assert.equal(names.status('a', now).state, 'paid');
+  server.removeAllListeners('request').on('request', (req, res) => { asked++; res.statusCode = 429; res.end(); });
+  asked = 0;
+  await assert.rejects(solana(url, 1)('getSlot', []), /429/);
+  assert.equal(asked, 6, 'it gives up in the end');
+  server.removeAllListeners('request').on('request', (req, res) => { asked++; res.end('null'); });
+  await assert.rejects(solana(url, 1)('getSlot', []));
+  assert.equal(asked, 7, 'an empty answer is an error and not a reason to go round again');
+  names.close();
+});
+
+test('no name is sold while the reader is behind, and what was already ordered still counts', async () => {
+  const now = Date.now(), later = now + 11 * 60_000;
+  const names = createNames(':memory:');
+  names.setPrice(0.0000025, now);
+  assert.equal(names.tokens(now), null, 'nothing has been read yet');
+  assert.equal(names.order('a', now), null);
+  await readBurns(names, chain([]), now);
+  const { units } = names.order('a', now);
+  names.setPrice(0.0000025, later);
+  await assert.rejects(readBurns(names, async () => { throw new Error('down'); }, later));
+  assert.equal(names.order('b', later), null);
+  assert.equal(names.status('a', later).units, units);
+  await readBurns(names, chain([{ sig: 's', tx: burnTx(units, { at: later }) }]), later);
+  assert.equal(names.status('a', later).state, 'paid');
+  assert.ok(names.order('b', later));
+  names.close();
+});
+
 test('a burn made in time still counts if the reader was behind and a new amount was asked for', () => {
   const now = Date.now(), later = now + 25 * HOUR;
   const names = readySation(now);
   const first = names.order('a', now).units;
   names.setPrice(0.000002, later);
+  names.setRead(later);
   assert.notEqual(names.order('a', later).units, first);
   assert.equal(names.burned({ units: first, at: now + HOUR, signature: 's' }), true);
   assert.equal(names.status('a', later).state, 'paid');
@@ -158,6 +210,7 @@ test('a new reader stops asking for history older than its oldest order, and goe
   const read = async (order, missing) => {
     const names = createNames(':memory:');
     names.setPrice(0.0000025, now);
+    names.setRead(now);
     const txs = [...old];
     if (order) txs.push({ sig: 'paid', tx: burnTx(names.order('a', now).units, { at: now + HOUR }) });
     const rpc = async (method, params) => { const got = await chain(txs)(method, params); return missing && Array.isArray(got) ? got.map((x) => ({ ...x, blockTime: null })) : got; };
@@ -166,8 +219,8 @@ test('a new reader stops asking for history older than its oldest order, and goe
     names.close();
     return result;
   };
-  assert.deepEqual(await read(false), { read: 1000, matched: 0 }, 'no orders at all');
-  assert.deepEqual(await read(true), { read: 1000, matched: 1 });
+  assert.deepEqual(await read(false), { read: 100, matched: 0 }, 'no orders at all');
+  assert.deepEqual(await read(true), { read: 100, matched: 1 });
   assert.deepEqual(await read(true, true), { read: 2301, matched: 1 });
 });
 
@@ -191,6 +244,7 @@ test('burns from before any open order are passed over without reading each one,
 test('a price source that is down for a moment keeps the last price, and any doubt about the price drops it', () => {
   const names = createNames(':memory:'), price = createPricer();
   const p = 0.0000025, now = Date.now(), at = (i) => now + i * 60_000;
+  names.setRead(at(25));
   for (let i = 0; i < 20; i++) keepPrice(names, price, [p, p], at(i));
   const tokens = Math.ceil(NAME_USD / p);
   assert.equal(names.tokens(at(19)), tokens);
@@ -219,6 +273,7 @@ test('a transaction too new to read is skipped, so it cannot stop the ones after
 test('no price, an old price or a late burn sells nothing', () => {
   const now = Date.now();
   const names = createNames(':memory:');
+  names.setRead(now);
   assert.equal(names.order('a', now), null);
   names.setPrice(0.0000025, now - 11 * 60_000);
   assert.equal(names.tokens(now), null);
@@ -236,6 +291,7 @@ test('thousands of orders nobody pays for leave room for a real buyer, but there
   const now = Date.now();
   const names = createNames(path);
   names.setPrice(0.0005, now);
+  names.setRead(now);
   const db = new DatabaseSync(path); // filled in one go, since making them one at a time is slow
   db.exec('BEGIN');
   const add = db.prepare('INSERT INTO orders VALUES (?, ?, ?)');

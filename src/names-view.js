@@ -39,7 +39,7 @@ export function startNames({ $, call, getMe, myName, claimed, sells }) {
     }
     $('name-pay').hidden = at !== 'waiting';
     $('name-paid').hidden = at !== 'paid';
-    $('name-price').textContent = at !== 'none' || !state ? '' : state.tokens ? `Right now that's about ${state.tokens.toLocaleString('en-US')} COLDFREQ. The exact amount comes next.` : "New names are on hold while the station checks the price. That can take 20 minutes. You can leave this open, and it will change by itself.";
+    $('name-price').textContent = at !== 'none' || !state ? '' : state.tokens ? `Right now that's about ${state.tokens.toLocaleString('en-US')} COLDFREQ. The exact amount comes next.` : "New names are on hold while the station checks the price and earlier payments. That can take 20 minutes. You can leave this open, and it will change by itself.";
     $('name-ask').hidden = at === 'waiting';
     const noPrice = at === 'none' && !state.tokens;
     $('name-button').textContent = at === 'paid' ? 'Claim it' : noPrice ? 'On hold' : 'Get the amount';

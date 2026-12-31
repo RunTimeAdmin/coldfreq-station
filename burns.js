@@ -13,8 +13,9 @@ export const MINT = '8dVr1wWY1Hz6t1GJP7pJTxKzYkpRScM8t3WXoaNFbond';
 export const BURN_ACCOUNT = 'Dv3DZMxRrkD6ufbGAKqYgQNTS919pTMLQ4EC44NKKbbq';
 const EVERY = 60_000;
 const SUPPLY_EVERY = 10 * 60_000;
-const PAGE = 1000;
+const PAGE = 100; // each entry carries its transaction's memo, which can be many KB of JSON, and a page has to fit in REPLY_MAX
 const REPLY_MAX = 5e6;
+const RETRY_WAIT = 5000, RETRIES = 5; // for when Solana is busy or doesn't answer
 const TX_VERSION = 1; // the newest kind of transaction we read
 const TOO_NEW = -32015; // Solana's answer for a newer one
 // A price is only used when two sources agree, it's near the last hour's middle, and there's been a while to learn that middle.
@@ -37,8 +38,17 @@ async function getJson(url, options) {
   return JSON.parse(text);
 }
 
-export const solana = (url) => async (method, params) => {
-  const { result, error } = await getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+export const solana = (url, wait = RETRY_WAIT) => async (method, params) => {
+  const options = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) };
+  let reply;
+  // Giving up at once would throw away the pages read so far, and a long list might never be finished.
+  for (let tries = 0; reply === undefined; tries++) {
+    try { reply = await getJson(url, options); } catch (err) {
+      if (tries === RETRIES) throw err;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+  const { result, error } = reply;
   if (error) throw Object.assign(new Error(`Solana answered ${error.code}`), { code: error.code });
   return result;
 };
@@ -57,7 +67,7 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
   const fresh = [];
   for (let before; ;) {
     const page = await rpc('getSignaturesForAddress', [account, { limit: PAGE, commitment: 'finalized', ...(until && { until }), ...(before && { before }) }]);
-    fresh.push(...page);
+    fresh.push(...page.map(({ signature, err, blockTime }) => ({ signature, err, blockTime }))); // without the memos, which could fill the memory
     // Anything older than our oldest order can't be a payment for one.
     const last = page.at(-1);
     if (page.length < PAGE || (last.blockTime && last.blockTime * 1000 < names.earliest())) break;
@@ -79,6 +89,7 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
     if (names.burned({ units, at, signature })) matched++;
   }
   names.prune(now);
+  names.setRead(now);
   return { read: fresh.length, matched };
 }
 
