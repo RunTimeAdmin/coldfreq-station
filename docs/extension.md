@@ -25,4 +25,17 @@ The Firefox one goes in `dist/firefox`, with a zip in `dist`. It isn't in Mozill
 - The station can still see addresses and times, drop or delay messages, and lie about which broadcasts exist. If it hides a name, someone who keeps trying again gives it a hint. Anyone who watches a full key list can see a dropped call sign come back, which shows its owner just unlocked. It can't read messages or swap someone's key.
 - You're trusting whoever publishes the extension, since an update could carry harmful code. Chrome installs updates to the store version by itself. A copy you build yourself changes only when you rebuild it.
 - `extension/key.txt` holds the public key the Chrome Web Store gave ColdFreq, so your own builds get the same ID as the store's. The station only takes messages from the IDs in `EXTENSIONS` in `server.js`. If you publish your own, put your key and ID in those two places.
-- The store refuses a version it has seen before, so raise `version` in `package.json` for each upload.
+- The stores refuse a version they've seen before, so raise `version` in `package.json` for each upload.
+- The Firefox one doesn't run in private windows.
+
+## Check a published copy against this source
+
+The same source gives the same files on Windows and Linux. You need Node 22.13 or newer, with npm. In a copy of the source for that version, run:
+
+```
+npm ci --ignore-scripts
+npm run build:firefox    # makes dist/firefox
+npm run build:store      # makes dist/store, for Chrome
+```
+
+Then compare the folder with the unzipped extension. The stores add files of their own: `META-INF` from Mozilla, `_metadata` from Google, plus a `key` and an `update_url` in Chrome's `manifest.json`. Chrome versions up to 0.1.9 were built with Windows line endings, so ignore those when you compare. esbuild joins and shortens the code. The code it starts from is in `src` and `extension`, and the libraries come from npm at the versions in `package-lock.json`.
