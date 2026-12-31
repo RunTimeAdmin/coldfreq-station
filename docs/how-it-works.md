@@ -45,6 +45,8 @@ Two contacts can save the same code word to prove who wrote what. The browser tu
 
 A name stands in for a call sign. The station's table (`names` in `data/names.db`) has two columns, the name and the call sign. When the page downloads it, each name comes with the public key, and the page works the call sign out from that. So the station can't pair a call sign with somebody else's key. It could still give a name to the wrong call sign. The page shows the call sign next to the name, and once you've saved a contact it won't send to that name if the call sign changes.
 
+A link like `coldfreq.com/#to=NIGHTOWL` carries only the name, after the `#`. The page looks it up in the table it already downloads, so the station isn't told which name the link was for. The table brings the key along, so the sender doesn't need the key list to have that person on it.
+
 Every page downloads the whole table on a ten-minute timer, so the station can't tell who looked up whom, or that a signed message has just been opened.
 
 **Paying.** The browser makes a claim code from the seed and sends its hash. The station answers with an amount nobody else has, using the six decimal places. The person sends exactly that to Solana's incinerator from their own wallet, and `burns.js` spots the amount on the public chain. The amount is wiped when the burn arrives and the code when it's used, so nothing stored ties a burn to a name.
