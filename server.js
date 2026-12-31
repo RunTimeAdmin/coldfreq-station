@@ -8,6 +8,7 @@ import { createNames, readBlocklist } from './names.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
+import { DAYS_AHEAD, DAY_POST_SIZE, dayAt, dayId, daysProof, packDayTable, readDayPost } from './src/day-keys.js';
 import { PER_SLOT_MAX, packSlot, slotSize } from './src/feed.js';
 import { readGames } from './src/games.js';
 import { TAG_SIZE, claimMac, cleanName, codeHash, makeChallenge, packTable } from './src/names.js';
@@ -23,7 +24,7 @@ const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven
 // still open only gets the ones that changed. A full list is 24 MB. The page accepts up to KEY_BLOCKS_MAX blocks.
 const KEYS_MAX = 20_000;
 const KEY_BLOCK = 1250;
-const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together.
+const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together, and so are daily keys.
 // [messages waiting, minutes]. What the page warns people about before they send. About ten a minute air then, in random order.
 // Only these rough steps, and only every WAIT_EVERY slots. An exact or live count would show how many packets in each slot were real.
 const WAITS = [[200, 30], [25, 10]];
@@ -50,9 +51,11 @@ const ROSTER_MAX = 50; // names per exercise
 // Asking what a burn should be, and claiming the name. Checking on a payment only counts as a request.
 const ORDER = [{ name: 'order', max: 10, window: 10 * MINUTE }, { name: 'order-day', max: 40, window: 24 * 60 * MINUTE }];
 const CLAIM = [{ name: 'claim', max: 10, window: 10 * MINUTE }, { name: 'claim-day', max: 40, window: 24 * 60 * MINUTE }];
+// Each unlock hands over the daily keys, which takes two requests. Only the first of them counts here.
+const DAYS = [{ name: 'days', max: 20, window: 10 * MINUTE }, { name: 'days-day', max: 200, window: 24 * 60 * MINUTE }];
 const CHALLENGE_AGE = 2 * MINUTE;
 const CHALLENGES_MAX = 1000;
-const TABLE_AGE = MINUTE; // how long a removed name can stay in the table we send
+const TABLE_AGE = MINUTE; // how old the tables of names and daily keys that we send can be
 const REGISTER = [{ name: 'key', max: 5, window: 10 * MINUTE }, { name: 'key-day', max: 20, window: 24 * 60 * MINUTE }];
 
 // The names this station answers to, which stops other sites posing as it. HOSTNAMES adds the public ones.
@@ -114,7 +117,9 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     CREATE TABLE IF NOT EXISTS aired3 (slot INTEGER NOT NULL, place INTEGER NOT NULL, id BLOB UNIQUE NOT NULL, packet BLOB NOT NULL, PRIMARY KEY (slot, place));
     CREATE TABLE IF NOT EXISTS queue3 (id BLOB PRIMARY KEY, packet BLOB NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS keys (sign TEXT PRIMARY KEY, key BLOB NOT NULL) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS roster (ex TEXT NOT NULL, handle TEXT NOT NULL COLLATE NOCASE, at INTEGER NOT NULL, PRIMARY KEY (ex, handle)) WITHOUT ROWID;`);
+    CREATE TABLE IF NOT EXISTS roster (ex TEXT NOT NULL, handle TEXT NOT NULL COLLATE NOCASE, at INTEGER NOT NULL, PRIMARY KEY (ex, handle)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS days (sign TEXT PRIMARY KEY, who BLOB NOT NULL, first INTEGER NOT NULL, keys BLOB NOT NULL) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS drop_days AFTER DELETE ON keys BEGIN DELETE FROM days WHERE sign = OLD.sign; END;`);
   const q = Object.fromEntries(Object.entries({
     queued: 'SELECT COUNT(*) n FROM queue3',
     pick: 'SELECT id, packet FROM queue3 LIMIT 1 OFFSET ?',
@@ -131,6 +136,10 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
     keyOf: 'SELECT key FROM keys WHERE sign = ?',
     addKey: 'INSERT INTO keys VALUES (?, ?)',
     keys: 'SELECT sign, key FROM keys',
+    daysOf: 'SELECT first, keys FROM days WHERE sign = ?',
+    setDays: 'INSERT OR REPLACE INTO days VALUES (?, ?, ?, ?)',
+    dropDays: 'DELETE FROM days WHERE first <= ?',
+    daysAt: 'SELECT who, substr(keys, (? - first) * 32 + 1, 32) key FROM days WHERE first <= ? AND first > ? ORDER BY who',
     rosterCount: 'SELECT COUNT(*) n FROM roster WHERE ex = ?',
     hasRoster: 'SELECT 1 FROM roster WHERE ex = ? AND handle = ?',
     addRoster: 'INSERT OR IGNORE INTO roster VALUES (?, ?, ?)',
@@ -201,6 +210,8 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
           if (row) q.drop.run(row.id);
         }
         q.prune.run(slot - KEEP_SLOTS);
+        // Daily keys that are over still say when somebody last unlocked. A day late, in case the clock was a little fast.
+        q.dropDays.run(dayAt(slot * SLOT_SECONDS * 1000) - DAYS_AHEAD - 1);
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
@@ -252,6 +263,26 @@ export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysM
       }
       return status;
     },
+    // People's daily keys, from first on, all in one write. Returns a status for each: 404 if the call sign isn't listed.
+    setDays(all) {
+      const status = all.map(({ sign }) => (q.hasKey.get(sign) ? 204 : 404));
+      const fresh = all.filter(({ sign, first, keys }, i) => {
+        const old = status[i] === 204 && q.daysOf.get(sign);
+        return status[i] === 204 && (old?.first !== first || !Buffer.from(old.keys).equals(keys));
+      });
+      if (!fresh.length) return status;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const { sign, first, keys } of fresh) q.setDays.run(sign, dayId(q.keyOf.get(sign).key), first, keys);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return status;
+    },
+    // Only that day's keys. The ones for later days stay here.
+    daysAt: (day) => q.daysAt.all(day, day, day - DAYS_AHEAD),
     // Adds saved keys while there's room, all in one write, and returns how many of them are listed.
     // Never in place of a key that's there already, or a full list would drop some of what it just restored.
     // The keys were checked when they were first added. Doing it again would take minutes for a full list.
@@ -346,19 +377,24 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
   const hold = createHolds(HOLD_NETWORK, HOLD_STATION, share);
   const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
   const sending = new WeakMap(); // connection -> replies still going out. One waiting behind another gets no 'close' if the visitor leaves.
-  let group = null; // new call signs waiting to be saved together
-  const signUp = async (key) => {
-    group ??= {
-      keys: [],
-      saved: new Promise((done) => { setTimeout(done, SIGN_UP_WAIT); }).then(() => {
-        const { keys } = group;
-        group = null;
-        return station.registerAll(keys);
-      }),
+  // Saves things that arrive within SIGN_UP_WAIT together. save() takes them all and returns a status for each.
+  const together = (save) => {
+    let group = null;
+    return async (item) => {
+      group ??= {
+        items: [],
+        saved: new Promise((done) => { setTimeout(done, SIGN_UP_WAIT); }).then(() => {
+          const { items } = group;
+          group = null;
+          return save(items);
+        }),
+      };
+      const place = group.items.push(item) - 1;
+      return (await group.saved)[place];
     };
-    const place = group.keys.push(key) - 1;
-    return (await group.saved)[place];
   };
+  const signUp = together((keys) => station.registerAll(keys));
+  const saveDays = together((all) => station.setDays(all));
   // The name table, built at most once a minute unless a claim changes it.
   let table = null, tableAt = 0;
   const nameTable = () => {
@@ -369,20 +405,46 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       return key ? [{ name, key }] : []; // back in when its owner next unlocks
     }))));
   };
-  const challenges = new Map(); // id -> { secret, sign, at }, in memory only and good for one try
+  let dayTable = null, dayTableAt = 0, dayTableFor = 0;
+  const todaysKeys = () => {
+    const today = dayAt(Date.now());
+    if (!dayTable || dayTableFor !== today || Date.now() - dayTableAt >= TABLE_AGE) {
+      dayTable = Buffer.from(packDayTable(today, station.daysAt(today)));
+      dayTableAt = Date.now();
+      dayTableFor = today;
+    }
+    return dayTable;
+  };
+  // id -> { secret, sign, at }, in memory only and good for one try. Apart, so a flood of one doesn't stop the other.
+  const nameChallenges = new Map(), dayChallenges = new Map();
+  const answerChallenge = async (challenges, req, who, rules, reply) => {
+    const key = await readExactly(req, PUBLIC_KEY_SIZE);
+    if (!key) return reply(400);
+    if (!take(who, rules)) return reply(429);
+    if (!station.listed(key)) return reply(404);
+    for (const [id, { at }] of challenges) if (at < Date.now() - CHALLENGE_AGE) challenges.delete(id);
+    if (challenges.size >= CHALLENGES_MAX) return reply(503);
+    const { challenge, secret } = makeChallenge(key);
+    challenges.set(createHash('sha256').update(challenge).digest('hex'), { secret, sign: callSign(key), at: Date.now() });
+    return reply(200, Buffer.from(challenge), 'application/octet-stream');
+  };
+  const takeChallenge = (challenges, id) => {
+    const asked = challenges.get(id);
+    challenges.delete(id);
+    return asked && asked.at >= Date.now() - CHALLENGE_AGE ? asked : null;
+  };
+  const answerDays = async (req, who, reply) => {
+    const body = await readExactly(req, DAY_POST_SIZE);
+    if (!body) return reply(400);
+    const { id, proof, first, keys } = readDayPost(body);
+    const asked = takeChallenge(dayChallenges, id);
+    if (!asked || !timingSafeEqual(proof, daysProof(asked.secret, asked.sign, first, keys))) return reply(403);
+    if (Math.abs(first - dayAt(Date.now())) > 1) return reply(400); // midnight can pass on the way here
+    return reply(await saveDays({ sign: asked.sign, first, keys }));
+  };
   const answerNames = async (req, url, who, reply) => {
     const job = url.pathname.slice('/api/names/'.length);
-    if (job === 'challenge') {
-      const key = await readExactly(req, PUBLIC_KEY_SIZE);
-      if (!key) return reply(400);
-      if (!take(who, CLAIM)) return reply(429);
-      if (!station.listed(key)) return reply(404);
-      for (const [id, { at }] of challenges) if (at < Date.now() - CHALLENGE_AGE) challenges.delete(id);
-      if (challenges.size >= CHALLENGES_MAX) return reply(503);
-      const { challenge, secret } = makeChallenge(key);
-      challenges.set(createHash('sha256').update(challenge).digest('hex'), { secret, sign: callSign(key), at: Date.now() });
-      return reply(200, Buffer.from(challenge), 'application/octet-stream');
-    }
+    if (job === 'challenge') return answerChallenge(nameChallenges, req, who, CLAIM, reply);
     if (!['status', 'order', 'claim'].includes(job)) return reply(404);
     const body = await readJson(req, 1024);
     const isHex = (x) => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
@@ -398,9 +460,8 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       const order = names.order(body.code, Date.now());
       return order ? json(order) : reply(503);
     }
-    const asked = isHex(body.id) && challenges.get(body.id);
-    challenges.delete(body.id);
-    if (!asked || asked.at < Date.now() - CHALLENGE_AGE || !isHex(body.mac)) return reply(403);
+    const asked = isHex(body.id) && takeChallenge(nameChallenges, body.id);
+    if (!asked || !isHex(body.mac)) return reply(403);
     if (!timingSafeEqual(Buffer.from(body.mac, 'hex'), Buffer.from(claimMac(asked.secret, name, asked.sign, body.code), 'hex'))) return reply(403);
     const why = names.claim(name, asked.sign, codeHash(body.code));
     if (why) return reply(409, why);
@@ -442,6 +503,8 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         const { origin } = req.headers;
         if (!EXTENSIONS.has(origin) && (!origin || !URL.canParse(origin) || new URL(origin).host !== req.headers.host)) return reply(403);
         if (names && url.pathname.startsWith('/api/names/')) return await answerNames(req, url, who, reply);
+        if (url.pathname === '/api/days/challenge') return await answerChallenge(dayChallenges, req, who, DAYS, reply);
+        if (url.pathname === '/api/days') return await answerDays(req, who, reply);
         if (url.pathname === '/api/exercise/clear') {
           if (!take(who, EXERCISE)) return reply(429);
           const body = await readJson(req, 512);
@@ -483,6 +546,10 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       }
       if (names && url.pathname === '/api/names') {
         const all = nameTable();
+        return url.searchParams.get('have') === all.subarray(0, TAG_SIZE).toString('hex') ? reply(204) : download(all.length, () => all);
+      }
+      if (url.pathname === '/api/days') {
+        const all = todaysKeys();
         return url.searchParams.get('have') === all.subarray(0, TAG_SIZE).toString('hex') ? reply(204) : download(all.length, () => all);
       }
       if (url.pathname === '/api/puzzle') {
