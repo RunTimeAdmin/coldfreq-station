@@ -200,6 +200,24 @@ test('only the owner of a call sign can hand out daily keys for it', async (t) =
   assert.equal(inTable(await table(), eve), null);
 });
 
+test('a flood of challenges leaves room for the next person, and the list stays small', async (t) => {
+  const { station, post, ask } = await online(t, { share: 200 });
+  const [ann, eve] = [person(), person()];
+  station.register(ann.publicKey);
+  station.register(eve.publicKey);
+  const today = dayAt(Date.now()), keys = publicDays(startDays(today), today);
+  const send = async (who, challenge) => (await post('/api/days', packDayPost(challenge, who.secretKey, who.sign, today, keys))).status;
+  const flood = async (n) => { for (let i = 0; i < n; i += 50) await Promise.all(Array.from({ length: 50 }, () => ask(eve))); };
+  const first = await Promise.all(Array.from({ length: 30 }, () => ask(eve)));
+  await flood(1000);
+  const res = await post('/api/days/challenge', ann.publicKey);
+  assert.equal(res.status, 200);
+  assert.equal(await send(ann, new Uint8Array(await res.arrayBuffer())), 204);
+  await flood(500);
+  const kept = (await Promise.all(first.map((x) => send(eve, x)))).filter((status) => status === 204);
+  assert.ok(kept.length < 30, 'old ones are dropped'); // the chance of all 30 staying is under one in a million
+});
+
 test('daily keys that arrive together are saved in one write, and one failure does not stop the next', async (t) => {
   const { station, post, ask } = await online(t, { share: 100 });
   const people = Array.from({ length: 8 }, person), today = dayAt(Date.now());
