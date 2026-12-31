@@ -457,6 +457,25 @@ test('a daily key that has gone missing or does not work sends filler, and the p
   assert.match(unlisted.note, /isn't on the station's list/);
 });
 
+test('an earlier try without a daily key is mentioned once, when a later one goes through', async () => {
+  const ann = person(), days = startDays(today()), packets = [];
+  let table = tableOf([]), status = 500;
+  const page = await openPage(new Map(), ({ path, body }) => {
+    if (path === '/api/keys') return { body: ann.publicKey };
+    if (path === '/api/days') return { body: table };
+    if (path === '/api/send') { packets.push(body); return { status }; }
+    return path === '/api/broadcasts' ? { body: new Uint8Array(0) } : { status: 204 };
+  });
+  const go = async () => { page.$('to').value = ann.sign; page.$('text').value = 'hello'; await page.$('send').submit(); return page.$('send-note').textContent; };
+  assert.match(await go(), /didn't reach the station/);
+  table = tableOf([[ann, pub(today(), days)]]);
+  status = 202;
+  assert.match(await go(), /earlier try went out without a daily key/);
+  assert.doesNotMatch(await go(), /daily key/);
+  page.close();
+  assert.deepEqual(packets.map((p) => Boolean(c.open(ann.secretKey, p).daily)), [false, true, true]);
+});
+
 test('keys for another day are not used', async () => {
   const ann = person();
   for (const off of [-3, 2, 29]) {

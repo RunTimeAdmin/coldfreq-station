@@ -12,7 +12,6 @@ A broadcast station gets busier with every listener, because everyone downloads 
 
 - **Firefox.** The extension is only tested in Chrome.
 - **Phones.** Proper testing on real iPhones and Android phones.
-- **Stations for classes and clubs.** Make a private one easier to set up than it is in [SELF-HOSTING.md](SELF-HOSTING.md).
 - **New locks and exercises**, added in batches.
 
 ## What won't change

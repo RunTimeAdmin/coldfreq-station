@@ -1371,6 +1371,8 @@ async function updateDayTable() {
 const rightDay = () => !dayTable.keys.size || [-CLOCK_SLACK, CLOCK_SLACK].some((off) => dayAt(Date.now() + off) === dayTable.day);
 
 let drop = null; // a two-person message that isn't fully sent yet, so trying again finishes it instead of starting a new one
+const plainTries = new Set(); // call signs we've tried to send to without a daily key, until the page says so
+const NO_ANSWER = "That didn't reach the station. Your message is still here, so try again.";
 const TOO_FAST = 'Too much has come from your network in a short time. Your message is still here. Wait a few minutes and try again.';
 $('send').onsubmit = async (e) => {
   e.preventDefault();
@@ -1447,15 +1449,15 @@ $('send').onsubmit = async (e) => {
         const id = hex(c.fingerprint(packet));
         if (useful[i]) sent.add(id);
         if (useful[i] && !locks[i].daily) drop.plain = true; // now, since a station that says no can still keep it
-        const { status } = await postPacket(packet);
+        const { status } = await postPacket(packet).catch(() => ({ status: 0 }));
         if (status === 202 && useful[i]) drop.through[i] = true;
         if (status !== 202) {
-          sent.delete(id);
+          if (status) sent.delete(id); // with no answer, it may have got there
           if (drop.through.every(Boolean)) break; // only filler was refused, so the message is on its way
           const half = drop.through.includes(true) ? ' One half is already on its way. Send again to finish it.' : '';
           if (status === 429) return note('send-note', TOO_FAST + half);
           if (status === 503) return note('send-note', `The station is crowded and can't take this message now. Your message is still here. Try again later.${half}`);
-          throw new Error();
+          return note('send-note', half ? "One half is on its way, but the other didn't reach the station. Your message is still here. Send again to finish it." : NO_ANSWER);
         }
       }
       const { dropId, plain } = drop;
@@ -1475,6 +1477,7 @@ $('send').onsubmit = async (e) => {
     keepForSend(new Map([[to, key]]), new Set(daily ? [to] : []));
     const id = hex(c.fingerprint(packet));
     sent.add(id);
+    if (!words && !daily && !refused && to !== from) plainTries.add(to); // now, since a station that says no can still keep it
     const { status } = await postPacket(packet);
     if (status !== 202) sent.delete(id);
     if (status === 429) return note('send-note', TOO_FAST);
@@ -1494,9 +1497,10 @@ $('send').onsubmit = async (e) => {
       $('hand-over').hidden = false;
       return note('send-note', `Your freq is locked and waiting for a slot.${waiting()} Your friend needs the five words above to open it.`);
     }
-    note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.${daily || to === from ? '' : " They don't have a daily key yet, so a recovery key stolen later could still open it."}`);
+    const plain = !plainTries.delete(to) ? '' : daily ? ' An earlier try went out without a daily key, so a recovery key stolen later could still open that copy.' : " They don't have a daily key yet, so a recovery key stolen later could still open it.";
+    note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.${plain}`);
   } catch {
-    note('send-note', "That didn't reach the station. Your message is still here, so try again.");
+    note('send-note', NO_ANSWER);
   } finally {
     as?.seed.fill(0);
     $('send-button').disabled = false;

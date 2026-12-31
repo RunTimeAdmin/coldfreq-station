@@ -118,7 +118,11 @@ async function twoPerson(rounds) {
   let round, posts;
   const page = await openPage(new Map(), ({ path, body }) => {
     if (path === '/api/keys') return { body: Buffer.concat([ann.publicKey, bob.publicKey, other].filter((k) => k !== round.hide)) };
-    if (path === '/api/send') return { status: round.answers[posts.push(body) - 1] };
+    if (path === '/api/send') {
+      const status = round.answers[posts.push(body) - 1];
+      if (!status) throw new Error('no connection');
+      return { status };
+    }
     return quiet({ path });
   });
   Object.assign(page.$('two-person-toggle'), { checked: true });
@@ -156,6 +160,14 @@ test('a half that got through is not sent again, and a missing name is reported'
   const done = await twoPerson([{ answers: [202, 429] }, { answers: [202, 202] }]);
   assert.deepEqual([got(done, ann), got(done, bob)], [1, 1]);
   assert.match(done[0].note, /One half is already on its way/);
+  // null is a dropped connection.
+  for (const bad of [500, null]) {
+    const cut = await twoPerson([{ answers: [bad] }, { answers: [202, bad] }, { answers: [202, bad] }]);
+    assert.match(cut[0].note, /^That didn't reach the station/);
+    assert.match(cut[1].note, /^One half is on its way, but the other didn't reach/);
+    assert.match(cut[2].note, /locked into 2 packets/, 'only filler was lost');
+    assert.deepEqual([got(cut, ann), got(cut, bob)], [1, 1]);
+  }
   // With one send left at a time, the half that's missing has to be the one that uses it.
   const slow = await twoPerson([{ answers: [202, 503] }, { answers: [202, 503] }]);
   assert.deepEqual([got(slow, ann), got(slow, bob)], [1, 1]);
