@@ -47,7 +47,7 @@ swap(page.match(/<link rel="apple-touch-icon".*?<link rel="manifest"[^>]*>\r?\n/
 swap(page.match(/<p class="phone-note">.*?<\/p>\r?\n/s)?.[0] ?? 'phone note', '');
 if (!about) swap(page.match(/<section class="token".*?<\/section>/s)?.[0] ?? 'token section', ''); // it's for visitors to the website
 // The store doesn't allow some kinds of payment, so names are bought on the website. A finished burn can still be claimed here.
-swap('Get or unlock your call sign, and the form shows up here.', "You get one on the website, and it works here too.");
+swap('Get a call sign and set its passphrase, or unlock yours, and the form shows up here.', "You get one on the website, and it works here too.");
 swap(page.match(/<div id="name-pay" hidden>.*?<\/div>(?=\s*<p id="name-paid")/s)?.[0] ?? 'payment steps', `<div id="name-pay">
             <p>The extension doesn't sell names. You can get one for this call sign on the website:</p>
             <ol>
