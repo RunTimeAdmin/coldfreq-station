@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { createNames, readBlocklist } from './names.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
-import { isOurs, readStation, theirPages } from './pages.js';
+import { isOurs, readStation, theirPages, withSupply } from './pages.js';
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
 import { DAYS_AHEAD, DAY_POST_SIZE, dayAt, dayId, daysProof, packDayTable, readDayPost } from './src/day-keys.js';
@@ -571,6 +571,10 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       if (page) return download(req.method === 'HEAD' ? 0 : page.length, () => page, type);
       if (page === null || !FILES.has(file)) return url.pathname.startsWith('/api/') ? reply(404) : reply(404, pages.get('404.html') ?? NOT_FOUND, TYPES.html);
       const path = new URL(file, PUBLIC);
+      if (file === 'token.html' && names) {
+        const filled = Buffer.from(withSupply(readFileSync(path, 'utf8'), names.supply()));
+        return download(req.method === 'HEAD' ? 0 : filled.length, () => filled, type, kept(file));
+      }
       download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), type, kept(file));
     } catch (err) {
       console.error('request failed:', err.code ?? err.name); // never the address or the body

@@ -1,16 +1,18 @@
-// Reads two public things for vanity names: tokens burned on Solana, and what the token costs. It runs next to the station as its own
+// Reads public things about the token: burns that pay for vanity names, what it costs, and how much is left. It runs next to the station as its own
 // program, so if it breaks or Solana is down, broadcasts carry on and names just wait. It holds no keys and can't move anything.
 //   node burns.js          keeps going
 //   node burns.js once     one look, then stops
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createNames } from './names.js';
+import { SUPPLY_AT_LAUNCH } from './pages.js';
 import { NAME_USD } from './src/names.js';
 
 export const MINT = '8dVr1wWY1Hz6t1GJP7pJTxKzYkpRScM8t3WXoaNFbond';
 // Where a send of that token to the incinerator lands. It follows from the two addresses, and it's made by the first send.
 export const BURN_ACCOUNT = 'Dv3DZMxRrkD6ufbGAKqYgQNTS919pTMLQ4EC44NKKbbq';
 const EVERY = 60_000;
+const SUPPLY_EVERY = 10 * 60_000;
 const PAGE = 1000;
 const REPLY_MAX = 5e6;
 const TX_VERSION = 1; // the newest kind of transaction we read
@@ -78,6 +80,12 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
   return { read: fresh.length, matched };
 }
 
+export async function readSupply(names, rpc, now = Date.now()) {
+  const { value: { amount, decimals } } = await rpc('getTokenSupply', [MINT, { commitment: 'finalized' }]);
+  if (!/^\d{1,16}$/.test(amount) || decimals !== 6 || Number(amount) > SUPPLY_AT_LAUNCH) throw new Error('Solana sent a supply that makes no sense');
+  names.setSupply(Number(amount), now);
+}
+
 // samples is the last hour of { at, usd }, and save gets the new list each time.
 export function createPricer(samples = [], save = () => {}) {
   // Returns the price to use, or null.
@@ -110,12 +118,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!URL.canParse(address)) throw new Error("SOLANA_RPC isn't a web address"); // said here, since fetch would print it, key and all
   const rpc = solana(address);
   const pricer = createPricer(names.samples(), names.setSamples);
-  // Two loops, so a slow chain can't make the price go stale.
-  const loop = async (work) => {
+  // Separate loops, so a slow chain can't make the price go stale.
+  const loop = async (work, every = EVERY) => {
     for (;;) {
       await work();
       if (process.argv[2] === 'once') return;
-      await new Promise((r) => setTimeout(r, EVERY));
+      await new Promise((r) => setTimeout(r, every));
     }
   };
   // shortcut: one request per transaction, so cheap sends to the burn account can delay real ones. Read several at a time if that happens.
@@ -129,6 +137,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     loop(async () => {
       keepPrice(names, pricer, await readPrices(), Date.now());
     }),
+    loop(async () => {
+      try { await readSupply(names, rpc); } catch (err) { console.error('supply not read:', err.message); }
+    }, SUPPLY_EVERY),
   ]);
   names.close();
 }

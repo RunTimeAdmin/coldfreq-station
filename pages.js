@@ -23,6 +23,19 @@ function contactLink(contact) {
   return href ? `<a href="${escape(href)}" rel="noopener noreferrer">${escape(contact)}</a>` : escape(contact);
 }
 
+// The token page has a place for how many tokens are left, in millionths. The extension's copy has no station to fill it, so it says nothing.
+export const SUPPLY_AT_LAUNCH = 1e15;
+export function withSupply(html, supply) {
+  if (!supply) return html;
+  const left = Math.round(supply.units / 1e6), burned = SUPPLY_AT_LAUNCH / 1e6 - left;
+  const count = (n) => n.toLocaleString('en-US');
+  const when = new Date(supply.at).toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC', hourCycle: 'h23' });
+  return html.replace('<!--supply-->', `<section aria-labelledby="supply">
+    <h2 id="supply">How many are left</h2>
+    <p>There were 1 billion COLDFREQ at launch. ${count(burned)} of them (${(Math.floor(burned / 1e6) / 10).toFixed(1)}%) have been burned, which leaves <b>${count(left)}</b>. We read that from Solana on ${when} UTC. Burning tokens doesn't mean the price will go up.</p>
+  </section>`);
+}
+
 // One page for somebody else's station.
 export function theirPage(html, { host, name, owner, contact }) {
   const fill = {
