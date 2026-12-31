@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PER_SLOT, PER_SLOT_BUSY, createServer, createStation, parseHosts, usableKey } from '../server.js';
 import * as c from '../src/crypto.js';
+import { isOurs, readStation, theirPages } from '../pages.js';
 import { readFeed } from '../src/feed.js';
 
 const ann = c.keysFromSeed(c.newSeed());
@@ -251,6 +252,58 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   const all = [];
   for (let i = 0; i < 12; i++) all.push(await post('/api/send', c.decoy()));
   assert.ok(all.includes(202) && all.at(-1) === 429);
+});
+
+test("somebody else's station shows its own name and none of our token, policies or addresses", async (t) => {
+  const s = createStation(':memory:', () => false);
+  const about = readStation({ STATION_NAME: '<b>Room 12', STATION_OWNER: ' "Ms. Rivera" ', STATION_CONTACT: 'rivera@example.com' }, 'station.example');
+  const server = createServer(s, { pages: theirPages(about) }).listen(0, '127.0.0.1');
+  t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const gone of ['token.html', 'privacy.html', 'terms.html', 'contact.html', 'sitemap.xml']) assert.equal((await fetch(`${base}/${gone}`)).status, 404, gone);
+  const pages = {};
+  for (const path of ['', 'index.html', 'guide.html', 'about.html', 'nothing-here', 'robots.txt']) pages[path] = await (await fetch(`${base}/${path}`)).text();
+  for (const [path, text] of Object.entries(pages)) {
+    assert.doesNotMatch(text, /coldfreq\.com|x\.com\/|runtimeadmin\.com|8dVr1wWY|(token|privacy|terms|contact)\.html|<!--\/?(ours|theirs)|\{\{|<b>Room/i, path);
+    if (path === 'robots.txt') continue;
+    assert.ok(text.includes('<strong class="station-name">&#60;b&#62;Room 12</strong>'), `${path} has the station's name`);
+    for (const [, link] of text.matchAll(/href="(\/[^"#]*)/g)) assert.equal((await fetch(base + link)).status, 200, `${path} links to ${link}`);
+  }
+  assert.match(pages['about.html'], /run by &#34;Ms\. Rivera&#34;\. To reach them: <a href="mailto:rivera@example\.com"/);
+  assert.match(pages['guide.html'], /goes to station\.example,/);
+  assert.match(pages['robots.txt'], /Disallow: \/api\//);
+  const contact = (STATION_CONTACT) => theirPages(readStation({ STATION_CONTACT }, '')).get('about.html').toString().match(/To reach them: (.*?)\.<\/p>/)?.[1];
+  assert.match(contact('https://club.example/us'), /^<a href="https:\/\/club\.example\/us"/);
+  for (const plain of ['javascript:alert(1)', 'http://club.example', 'the desk by the door', 'a@b?bcc=c@d']) assert.doesNotMatch(contact(plain), /<a/, plain);
+  assert.match(contact('https://x.example/"onclick="y'), /^<a href="https:\/\/x\.example\/&#34;onclick=&#34;y"/);
+  assert.match(theirPages(readStation({}, '')).get('about.html').toString(), /hasn't said who they are/);
+  assert.throws(() => readStation({ STATION_NAME: 'x'.repeat(25) }, ''), /STATION_NAME/);
+  assert.ok(isOurs(parseHosts('coldfreq.com')) && !isOurs(parseHosts('coldfreq.com.example, station.example')) && !isOurs(parseHosts()));
+});
+
+test('coldfreq.com keeps its own pages, and has no page about somebody else', async (t) => {
+  const s = createStation(':memory:', () => false);
+  const server = createServer(s).listen(0, '127.0.0.1');
+  t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
+  await new Promise((r) => server.once('listening', r));
+  const get = (path) => fetch(`http://127.0.0.1:${server.address().port}/${path}`);
+  assert.equal((await get('about.html')).status, 404);
+  assert.match(await (await get('')).text(), /id="token-address"/);
+  assert.match(await (await get('contact.html')).text(), /mailto:david@runtimeadmin\.com/);
+});
+
+test('a class of 30 behind one address can all sign up and send', async (t) => {
+  const s = createStation(':memory:', () => false);
+  const server = createServer(s, { share: 30 }).listen(0, '127.0.0.1');
+  t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body) => fetch(base + path, { method: 'POST', body, headers: { origin: base } }).then((r) => r.status);
+  for (let i = 0; i < 30; i++) {
+    assert.equal(await post('/api/keys', c.keysFromSeed(c.newSeed()).publicKey), 204, `student ${i + 1} signs up`);
+    assert.equal(await post('/api/send', c.decoy()), 202, `student ${i + 1} sends`);
+  }
 });
 
 test('another program writing to the database only delays a broadcast or a new key', async () => {

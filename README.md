@@ -84,7 +84,7 @@ For a club, a class or a CTF team, there's a Docker setup, a Tor onion service, 
 docker compose -f docker-compose.selfhost.yml up -d --build
 ```
 
-That's enough for your own PC. A public station needs HTTPS and two settings, all in [SELF-HOSTING.md](SELF-HOSTING.md).
+That's enough for your own PC. A public station needs HTTPS and a few settings, all in [SELF-HOSTING.md](SELF-HOSTING.md).
 
 ## The code
 

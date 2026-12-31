@@ -144,6 +144,7 @@ The station answers these requests:
 | Where | What |
 |---|---|
 | `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
+| `pages.js` | What another station shows in place of coldfreq.com's own pages |
 | `src/crypto.js` | Packet format, call signs, locking and opening |
 | `src/day-keys.js` | Daily keys |
 | `src/codeword.js`, `src/twoperson.js`, `src/words.js` | Code-word proofs, split messages, freqs locked to five words |

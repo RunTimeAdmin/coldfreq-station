@@ -1,9 +1,11 @@
 // Builds the browser extension into dist/extension. It carries the whole app, so the station only supplies data.
 // STATION=https://station.example node tools/build-extension.mjs
+// Somebody else's station also reads STATION_NAME, STATION_OWNER and STATION_CONTACT, as server.js does.
 // With --store it makes a zip for the Chrome Web Store in dist/ instead, for coldfreq.com unless STATION says otherwise.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
+import { isOurs, readStation, theirPage } from '../pages.js';
 import { zipFolder } from './zip.mjs';
 
 const store = process.argv.includes('--store');
@@ -18,11 +20,15 @@ const { version } = JSON.parse(readFileSync(at('package.json')));
 
 rmSync(out(''), { recursive: true, force: true });
 mkdirSync(out(''), { recursive: true });
-for (const name of ['guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html', 'app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
+const about = isOurs(new Set([station.hostname])) ? null : readStation(process.env, station.hostname);
+if (about) for (const name of ['guide.html', 'about.html']) writeFileSync(out(name), theirPage(readFileSync(at(`public/${name}`), 'utf8'), about));
+else for (const name of ['guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html']) cpSync(at(`public/${name}`), out(name));
+for (const name of ['app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
 for (const name of ['background.js', 'takeover.js', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
 buildSync({ entryPoints: [fileURLToPath(at('src/watch.js'))], bundle: true, minify: true, format: 'iife', globalName: 'watch', target: 'es2022', outfile: fileURLToPath(out('watch.js')) });
 
 let page = readFileSync(at('public/index.html'), 'utf8');
+if (about) page = theirPage(page, about);
 const swap = (from, to) => {
   if (page.split(from).length !== 2) throw new Error(`index.html changed, expected one: ${from}`);
   page = page.replace(from, () => to);
@@ -30,7 +36,7 @@ const swap = (from, to) => {
 swap('<html lang="en">', `<html lang="en" data-station="${station.origin}">`);
 swap(page.match(/<div><dt>You have to trust this site<\/dt>.*?<\/div>/s)?.[0] ?? 'trust section',
   "<div><dt>You have to trust this extension</dt><dd>The code came with the extension, so the station can't change it. Whoever publishes the extension could still put harmful code in an update.</dd></div>");
-swap(page.match(/<section class="token".*?<\/section>/s)?.[0] ?? 'token section', ''); // it's for visitors to the website
+if (!about) swap(page.match(/<section class="token".*?<\/section>/s)?.[0] ?? 'token section', ''); // it's for visitors to the website
 // The store doesn't allow some kinds of payment, so names are bought on the website. A finished burn can still be claimed here.
 swap('Get or unlock your call sign, and the form shows up here.', "You get one on the website, and it works here too.");
 swap(page.match(/<div id="name-pay" hidden>.*?<\/div>(?=\s*<p id="name-paid")/s)?.[0] ?? 'payment steps', `<div id="name-pay">

@@ -62,9 +62,31 @@ One airs a week, counted from the start date you gave the locks.
 - Answers don't appear in the page's data, but short answers can be guessed by a script. Don't guard anything real with them.
 - The public operator roster (`POST /api/exercise/clear`) accepts only disposable handles (2 to 24 characters) with a proof made from the last answer. Names aren't checked first. `node deploy/roster.js remove EX-01 NAME`, run in the container, takes one off.
 
-### Your own privacy, terms and contact pages
+### Your station's name and yours
 
-`public/privacy.html`, `terms.html`, `contact.html` and `token.html` describe coldfreq.com. Rewrite them for your station before letting anyone in: your name, contact address, server location, host and backups. The token is ours, not your station's, so take out `token.html`, its links and the token part of the terms. Change or remove the X link at the bottom of every page too. The `og:` lines in `public/index.html`, `public/sitemap.xml` and the last line of `public/robots.txt` need your address too.
+Your station doesn't show coldfreq.com's token, contact address or policies. It has one **About this station** page that says who runs it, what it keeps and what it can see. Tell it who you are in a file called `.env` next to `docker-compose.selfhost.yml`:
+
+```
+HOSTNAMES=station.example.com
+PROXIES=10.77.78.1
+STATION_NAME=Room 12
+STATION_OWNER=Ms. Rivera, network security class
+STATION_CONTACT=rivera@example.com
+```
+
+Then run `docker compose -f docker-compose.selfhost.yml up -d --build`. The contact can be an email address, an https link or plain words, and everyone who visits can see it.
+
+The page covers what the software does. If you keep backups or logs, or your school, club or country needs a privacy policy, add that to `public/about.html`. ColdFreq isn't meant for anyone under 16, and you can't read or moderate what people send.
+
+### A class or a meetup
+
+People in one room usually share one internet address, and the station limits each address to 5 new call signs and 10 messages every 10 minutes. Set `SHARED_VISITORS` to about the number of people, up to 100, or most of a class can't sign up:
+
+```
+SHARED_VISITORS=30
+```
+
+That makes every limit 30 times as high for every address, so one person could crowd out the rest. If the station stays up after the class, set it back to 1.
 
 ### Back up the call sign list
 
@@ -86,14 +108,14 @@ A stopped station can't erase old messages. If yours will be off for more than a
 
 ### If you change the code
 
-ColdFreq is under the [AGPL](LICENSE). If you change it and let other people use your station, the page has to offer them your version's source code. A link in the footer to your repository does that.
+ColdFreq is under the [AGPL](LICENSE). If you change it and let other people use your station, the page has to offer them your version's source code. The footer links to ours, so point that link in `public/index.html`, `guide.html`, `about.html` and `404.html` at your repository.
 
 ## 5. Classroom & Dead-Drop Lab Notes
 
 - Click **LAB** in the header for the live `2,138 B` X-Wing packet breakdown and **Raw wire (2,138 B)** on the receiver to inspect real ciphertext streaming every 30 seconds.
 - Use **1-click demo** during live talks or classes to show full X-Wing encapsulation, fixed-size padding, and local decryption in 5 seconds without waiting for a slot.
 - **Two-person rule** in Transmit shows a key split between two people.
-- To avoid running code from the server on every visit, build and distribute the browser extension (`STATION=https://your-domain npm run build:extension`).
+- To avoid running code from the server on every visit, build and distribute the browser extension (`STATION=https://your-domain npm run build:extension`, with the same `STATION_` settings).
 
 ## 6. Tor onion service
 
@@ -119,6 +141,9 @@ The station reads these environment variables when it starts.
 | `PROXIES` | none | Addresses or ranges of your own proxies, separated by commas |
 | `POW_BITS` | `15` | Proof of work for each message, from 0 to 20 |
 | `GAMES` | `puzzles` | The folder with your locks and exercises. The lock tool and the tests use it too. With Docker, change the two `puzzles` mounts instead. |
-| `SHARED_VISITORS` | `1` | Multiplies every limit, up to 100, for a station whose visitors share one address, as they do over Tor |
+| `SHARED_VISITORS` | `1` | Multiplies every limit, up to 100, for a station whose visitors share one address, as they do over Tor or in a classroom |
+| `STATION_NAME` | `ColdFreq` | The name at the top of the page, up to 24 characters |
+| `STATION_OWNER` | none | Who runs it, shown on the About page |
+| `STATION_CONTACT` | none | How to reach them: an email address, an https link or plain words |
 
 Behind a proxy, set `PROXIES`, or every visitor looks like the proxy and shares one set of limits. The station prints a warning when that happens. The proxy has to add the visitor's address to `X-Forwarded-For`.

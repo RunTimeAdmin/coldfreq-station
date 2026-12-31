@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ColdFreq: secret messages on a numbers station</title>
 <meta name="description" content="A voice reads numbers all day. Anyone can listen. Some of them are messages, and only one person can read each one.">
-<!-- Shown when a link is shared. These need whole addresses, so a station of your own needs its own here. -->
+<!--ours-->
+<!-- Shown when a link is shared. Another station leaves these out, since they need its whole address. -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ColdFreq">
 <meta property="og:url" content="https://coldfreq.com/">
@@ -16,6 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="ColdFreq: 25 amber digits on a radio dial, under the words Everyone hears it. One person can read it.">
 <meta name="twitter:card" content="summary_large_image">
+<!--/ours-->
 <meta name="theme-color" content="#14181d">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
@@ -302,7 +304,7 @@
       <div id="no-sign" hidden>
         <p>People need your call sign to send you a message. It's made in this browser. No name, email or wallet.</p>
         <button id="make" class="primary" type="button">Get a call sign</button>
-        <p class="hint">By making one you agree to the <a href="/terms.html" target="_blank" rel="noopener">terms</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy page</a> says what the station keeps.</p>
+        <p class="hint"><!--ours-->By making one you agree to the <a href="/terms.html" target="_blank" rel="noopener">terms</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy page</a> says what the station keeps.<!--/ours--><!--theirs <a href="/about.html" target="_blank" rel="noopener">About this station</a> says who runs it and what it keeps. --></p>
         <details id="have-key">
           <summary>I already have one</summary>
           <form id="restore">
@@ -538,6 +540,7 @@
     </dl>
   </section>
 
+  <!--ours-->
   <section class="token" aria-labelledby="token-title">
     <div class="section-head">
       <h2 id="token-title">The COLDFREQ token</h2>
@@ -549,15 +552,20 @@
     <p id="token-note" class="note" role="status"></p>
     <p><a href="/token.html" target="_blank" rel="noopener">What it does, what we get from it and the risks</a></p>
   </section>
+  <!--/ours-->
 </main>
 <footer class="foot">
   <nav aria-label="About this site">
     <a href="/guide.html" target="_blank" rel="noopener">Guide</a>
+    <!--ours-->
     <a href="/token.html" target="_blank" rel="noopener">Token</a>
     <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
     <a href="/terms.html" target="_blank" rel="noopener">Terms</a>
     <a href="/contact.html" target="_blank" rel="noopener">Contact</a>
     <a href="https://x.com/Coldfreq" target="_blank" rel="noopener noreferrer">@Coldfreq on X</a>
+    <!--/ours-->
+    <!--theirs <a href="/about.html" target="_blank" rel="noopener">About this station</a>
+    <a href="https://github.com/RunTimeAdmin/coldfreq-station" target="_blank" rel="noopener noreferrer">Runs on ColdFreq</a> -->
   </nav>
 </footer>
 </body>

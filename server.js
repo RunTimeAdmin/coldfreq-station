@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
 import { createNames, readBlocklist } from './names.js';
 import { createHolds, createLimits, parseProxies, visitorAddress } from './limits.js';
+import { isOurs, readStation, theirPages } from './pages.js';
 import { PACKET_SIZE, PUBLIC_KEY_SIZE, SLOT_SECONDS, callSign, decoy, fingerprint } from './src/crypto.js';
 import { cleanHandle, rosterProof, validHandle } from './src/exercise.js';
 import { DAYS_AHEAD, DAY_POST_SIZE, dayAt, dayId, daysProof, packDayTable, readDayPost } from './src/day-keys.js';
@@ -371,8 +372,9 @@ async function readJson(req, max) {
   try { return JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { return null; }
 }
 
-// share multiplies every limit, for a station whose visitors all arrive from one address, as they do over Tor.
-export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now, names = null } = {}) {
+// share multiplies every limit, for a station whose visitors all arrive from one address, as they do over Tor or in a classroom.
+// pages holds the files that differ from public/ on somebody else's station.
+export function createServer(station, { proxies = parseProxies(), hosts = parseHosts(), puzzles = { start: null, puzzles: [] }, exercises = [], powBits = 0, share = 1, review = false, now, names = null, pages = new Map() } = {}) {
   const limit = createLimits(now);
   const hold = createHolds(HOLD_NETWORK, HOLD_STATION, share);
   const take = (who, rules, cost) => limit(who, rules.map((rule) => ({ ...rule, max: rule.max * share })), cost);
@@ -563,9 +565,12 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         return reply(200, JSON.stringify({ id, title, brief, stages, roster: station.roster(id) }), 'application/json');
       }
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      if (!FILES.has(file)) return url.pathname.startsWith('/api/') ? reply(404) : reply(404, NOT_FOUND, TYPES.html);
+      const type = TYPES[file.split('.').pop()];
+      const page = file === '404.html' ? null : pages.get(file);
+      if (page) return download(req.method === 'HEAD' ? 0 : page.length, () => page, type);
+      if (page === null || !FILES.has(file)) return url.pathname.startsWith('/api/') ? reply(404) : reply(404, pages.get('404.html') ?? NOT_FOUND, TYPES.html);
       const path = new URL(file, PUBLIC);
-      download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), TYPES[file.split('.').pop()], kept(file));
+      download(req.method === 'HEAD' ? 0 : statSync(path).size, () => readFileSync(path), type, kept(file));
     } catch (err) {
       console.error('request failed:', err.code ?? err.name); // never the address or the body
       if (!res.headersSent) reply(500);
@@ -608,6 +613,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const share = whole('SHARED_VISITORS', 1, 100) || 1;
   const puzzles = readGames('puzzles.json');
   const { exercises } = readGames('exercises.json');
+  const hosts = parseHosts(HOSTNAMES);
+  const about = readStation(process.env, [...hosts][LOCAL.length] ?? '');
+  if (HOSTNAMES && !isOurs(hosts) && !(about.owner && about.contact)) console.warn("Set STATION_OWNER and STATION_CONTACT, or visitors can't tell who runs this station.");
   // Without a public name this is somebody's own PC, so show every lock for checking.
-  createServer(station, { proxies: parseProxies(PROXIES), hosts: parseHosts(HOSTNAMES), puzzles, exercises, powBits, share, names, review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
+  createServer(station, { proxies: parseProxies(PROXIES), hosts, puzzles, exercises, powBits, share, names, pages: isOurs(hosts) ? undefined : theirPages(about), review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
 }

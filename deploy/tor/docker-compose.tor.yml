@@ -28,6 +28,10 @@ services:
       HOSTNAMES: "${ONION_HOST:-}"
       POW_BITS: "${POW_BITS:-15}"
       SHARED_VISITORS: "${SHARED_VISITORS:-20}" # everyone arrives from the tor container, so they share one set of limits
+      # Shown on the page. Put yours in .env, see SELF-HOSTING.md.
+      STATION_NAME: "${STATION_NAME:-}"
+      STATION_OWNER: "${STATION_OWNER:-}"
+      STATION_CONTACT: "${STATION_CONTACT:-}"
     volumes:
       - coldfreq_tor_data:/app/data
       - ../../puzzles/puzzles.json:/app/puzzles/puzzles.json:ro

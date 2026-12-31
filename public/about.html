@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About {{NAME}}</title>
+<meta name="description" content="Who runs this station, what it keeps and what it can see.">
+<meta name="theme-color" content="#14181d">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><strong>COLDFREQ</strong></div>
+  <div class="bar-right"><a class="bar-btn mono" href="/index.html">STATION</a></div>
+</header>
+
+<main class="guide">
+  <h1>About this station</h1>
+  <p class="guide-lead">{{OWNER}} {{CONTACT}}</p>
+  <p>It runs on ColdFreq, which is free software. The people who make ColdFreq don't run this station and can't see or change anything on it.</p>
+
+  <section aria-labelledby="prototype">
+    <h2 id="prototype">It's a prototype</h2>
+    <p>Nobody outside the ColdFreq project has checked the security. Don't use it for anything that could hurt you or someone else if it leaked, arrived late or never arrived. Never use it to call for help in an emergency.</p>
+    <p>It comes without any warranty. Messages can be lost, and whoever runs the station can change it or switch it off at any time. ColdFreq isn't meant for anyone under 16.</p>
+  </section>
+
+  <section aria-labelledby="keeps">
+    <h2 id="keeps">What the station keeps</h2>
+    <dl>
+      <div><dt>Locked messages</dt><dd>A message waits in a queue until it airs, then stays available to everyone for 24 hours. After that the station erases it. If the station is switched off, that waits until it's back on. It isn't stored with a sender or a recipient.</dd></div>
+      <div><dt>Public keys</dt><dd>Making a call sign puts its public key on a list that anyone can download. It isn't tied to a name or an internet address. Deleting a call sign in your browser doesn't take its key off the list.</dd></div>
+      <div><dt>Daily keys</dt><dd>Your browser also gives the station a public key for each of the next 30 days, with the date of the first one. That's about when you last unlocked. They're deleted about a day after the last one ends.</dd></div>
+      <div><dt>Roster names</dt><dd>If you finish a weekly exercise and add a name to the roster, everyone can see that name and the time you added it.</dd></div>
+    </dl>
+    <p>To stop floods, it counts requests by internet address. Those counts are only in memory, for up to a day.</p>
+    <p>Whoever runs the station may also keep backups or logs. Ask them.</p>
+  </section>
+
+  <section aria-labelledby="sees">
+    <h2 id="sees">What it can and can't see</h2>
+    <p>The station sees your internet address (unless you come through Tor), when you connect, when you send something, and which call sign is yours when you make or unlock one and about every 12 hours while the page stays open. It knows which broadcasts were filler. It can't see what a message says or who it's for. That includes the person who runs it, so they can't review messages or remove one person's.</p>
+    <p>You have to trust them all the same, because your browser runs the code this station sends. The browser extension carries its own copy, so there you trust whoever built it.</p>
+  </section>
+
+  <section aria-labelledby="browser">
+    <h2 id="browser">What stays in your browser</h2>
+    <p>Your private key, contacts and opened messages are saved in this browser, locked with your passphrase. The station never gets them and nobody can recover them for you. Never give anyone your passphrase or recovery key.</p>
+  </section>
+</main>
+<footer class="foot">
+  <nav aria-label="About this site">
+    <a href="/guide.html">Guide</a>
+    <!--theirs <a href="/about.html">About this station</a>
+    <a href="https://github.com/RunTimeAdmin/coldfreq-station" target="_blank" rel="noopener noreferrer">Runs on ColdFreq</a> -->
+  </nav>
+</footer>
+</body>
+</html>
