@@ -1,5 +1,5 @@
-// Alerts for the extension while its page is closed or locked. This runs in the extension's background worker, once a minute.
-// The page leaves the key in chrome.storage.session, which Chrome keeps in memory and never writes to disk.
+// Alerts for the extension while its page is closed or locked. This runs in the extension's background, once a minute.
+// The page leaves the key in chrome.storage.session, which the browser keeps in memory and never writes to disk.
 import { SLOT_SECONDS, open } from './crypto.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
 
@@ -21,8 +21,9 @@ export const watching = async () => Boolean((await chrome.storage.session.get('k
 
 const pageUnlocked = async () => (await navigator.locks.query()).held.some(({ name }) => name === UNLOCKED);
 
+const showHere = (title, options) => self.registration.showNotification(title, options);
 let busy = false;
-export async function check(station) {
+export async function check(station, show = showHere) {
   if (busy) return;
   busy = true;
   try {
@@ -52,7 +53,7 @@ export async function check(station) {
     secretKey.fill(0);
     if (!found || !await watching() || await pageUnlocked()) return;
     // No icon, image or sound here either, for the reason given in app.js.
-    await self.registration.showNotification('ColdFreq', { body: "You've got a freq. Open ColdFreq to read it.", tag: 'coldfreq', renotify: true });
+    await show('ColdFreq', { body: "You've got a freq. Open ColdFreq to read it.", tag: 'coldfreq', renotify: true });
     await chrome.storage.session.set({ at: { since, found: false } });
   } catch { /* offline, or a bad reply. The next check starts from the same place */
   } finally {

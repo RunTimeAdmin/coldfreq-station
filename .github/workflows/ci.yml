@@ -22,6 +22,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build:extension
       - run: npm run build:store
+      - run: npm run build:firefox
       - run: npm test
 
   images:

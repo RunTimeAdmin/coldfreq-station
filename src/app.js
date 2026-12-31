@@ -547,7 +547,7 @@ const canAlert = typeof Notification !== 'undefined';
 const alertsOn = () => canAlert && store.get('alerts') === true && Notification.permission === 'granted';
 const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textContent = alertsOn() ? 'Turn off alerts' : 'Alert me to freqs'; drawAway(); };
 
-// The extension can keep checking after its page closes. That means leaving the key in Chrome's memory, so it's off unless asked for.
+// The extension can keep checking after its page closes. That means leaving the key in the browser's memory, so it's off unless asked for.
 const canWatch = Boolean(STATION && globalThis.chrome?.storage?.session);
 const awayOn = () => canWatch && alertsOn() && store.get('away') === true;
 const drawAway = () => { $('away').hidden = !canWatch || !alertsOn(); $('away').textContent = awayOn() ? 'Stop alerts when the tab closes' : 'Keep alerts on with the tab closed'; };
@@ -569,7 +569,7 @@ $('away').onclick = async () => {
   handed = 0;
   handOver();
   drawAway();
-  note('sign-note', "You'll get alerts with this tab closed, as long as Chrome is running. Your key stays in Chrome's memory until you press Lock now or quit Chrome. After that, alerts wait until you unlock ColdFreq again.");
+  note('sign-note', "You'll get alerts with this tab closed, as long as your browser is running. Your key stays in the browser's memory until you press Lock now or quit the browser. After that, alerts wait until you unlock ColdFreq again.");
 };
 $('away-stop').onclick = async () => { await stopWatch(); $('away-locked').hidden = true; };
 
