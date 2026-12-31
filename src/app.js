@@ -48,7 +48,7 @@ let listed = false;    // the station has our call sign, and only takes daily ke
 let daysAt = 0;        // when to hand them out next, by performance.now()
 let handing = null;    // listing our call sign and handing over daily keys, while that's going on
 let needDay = [];      // freqs for us that still have to be opened with a daily key
-let lock = null;       // from vault.js, in memory only
+let lock = null;       // from vault.js, in memory only. A new call sign works without one, but nothing of it is saved until there is one
 let pending = null;    // { seed, inbox, erased, contacts } waiting for a passphrase
 let justLocked = false; // the page reloaded because of the Lock now button
 let found = false;     // the scan opened a message that isn't in the vault yet
@@ -99,6 +99,7 @@ const writeVault = (using) => store.set('vault', closeVault(using, vaultData()))
 
 const NO_SPACE = "This browser is out of space, so new messages aren't being saved. Erase some to make room.";
 function saveVault() {
+  if (!lock) return true; // everything goes in at once when they set a passphrase
   try {
     writeVault(lock);
     if ($('sign-note').textContent === NO_SPACE) note('sign-note', '');
@@ -300,7 +301,7 @@ function checkSigners() {
 // Call this only once a scan is over, after trying to save what it found. The next unlock tells the station where we got to,
 // so stopping short at a message, or saving halfway through, would show which packet was ours.
 function saveProgress() {
-  if (!me || rescan !== null || unsure) return;
+  if (!lock || rescan !== null || unsure) return;
   if (found) return store.drop('checked'); // look through the whole day again, which doesn't show where the message was
   try { store.set('checked', last); } catch { /* storage is full, so they get checked again */ }
 }
@@ -551,10 +552,10 @@ const drawAlerts = () => { $('alerts').hidden = !canAlert; $('alerts').textConte
 // The extension can keep checking after its page closes. That means leaving the key in the browser's memory, so it's off unless asked for.
 const canWatch = Boolean(STATION && globalThis.chrome?.storage?.session);
 const awayOn = () => canWatch && alertsOn() && store.get('away') === true;
-const drawAway = () => { $('away').hidden = !canWatch || !alertsOn(); $('away').textContent = awayOn() ? 'Stop alerts when the tab closes' : 'Keep alerts on with the tab closed'; };
+const drawAway = () => { $('away').hidden = !canWatch || !lock || !alertsOn(); $('away').textContent = awayOn() ? 'Stop alerts when the tab closes' : 'Keep alerts on with the tab closed'; };
 let handed = 0; // where the background check would start from
 function handOver() {
-  if (!awayOn() || !me || rescan !== null || unsure || !last || handed === last) return;
+  if (!awayOn() || !lock || rescan !== null || unsure || !last || handed === last) return;
   handed = last;
   startWatch(me.secretKey, last).catch(() => { handed = 0; });
 }
@@ -804,7 +805,7 @@ const withGiven = (inbox) => [...opened.filter((m) => m.words && !inbox.some((x)
 // ---- call sign
 
 const note = (id, text) => { $(id).textContent = text; };
-const show = (id) => { for (const p of ['busy', 'insecure', 'no-sign', 'choose', 'locked', 'has-sign']) $(p).hidden = p !== id; };
+const show = (id) => { for (const p of ['busy', 'insecure', 'no-sign', 'choose', 'locked', 'has-sign']) $(p).hidden = p !== id; $('sign-box').hidden = id !== 'has-sign'; };
 
 // Deletes the daily keys that are too old. Only once the station has told us the time, and both clocks have to agree that a day is over.
 // Otherwise a wrong clock, or a station that sets its own ahead, would delete keys we still need.
@@ -814,7 +815,7 @@ function turnDay() {
   const next = moveDays(days ?? startDays(today - DAYS_KEPT), today);
   if (next === days && daysSaved) return;
   days = next;
-  daysSaved = saveVault();
+  daysSaved = saveVault() && Boolean(lock);
 }
 
 function useSeed(seed, saved) {
@@ -831,10 +832,19 @@ function useSeed(seed, saved) {
   $('self').hidden = false;
   if ($('self2')) $('self2').hidden = false;
   drawContacts();
-  drawNames();
   $('sign').textContent = me.sign;
+  drawKept();
+}
+
+// Until there's a passphrase, the page asks for one and leaves out what only makes sense for a saved call sign.
+function drawKept() {
+  $('choose').hidden = Boolean(lock);
+  $('keep-why').hidden = false;
+  for (const id of ['lock-now', 'save-backup', 'change-pass']) $(id).hidden = !lock;
+  drawNames();
   drawAlerts();
 }
+window.addEventListener('beforeunload', (e) => { if (me && !lock) { e.preventDefault(); e.returnValue = true; } }); // Chrome before 119 only knows the second
 
 // Each unlock does this again, which puts us back if a full list dropped us.
 function register() {
@@ -850,28 +860,45 @@ async function listUs() {
     const { status } = await call('/api/keys', { method: 'POST', body: self.publicKey });
     if (status === 204 && me === self) listed = true;
     if (status === 429) {
-      note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list, and most people can't write to you yet. Your call sign is saved. Open this page again in an hour or two.");
+      note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list, and most people can't write to you yet. " + (lock ? 'Your call sign is saved. Open this page again in an hour or two.' : 'Set a passphrase to keep it, then open this page again in an hour or two.'));
       return false;
     }
     if (status !== 204) throw new Error();
     note('sign-note', '');
     return true;
   } catch {
-    note('sign-note', "The station hasn't listed your call sign, so most people can't write to you yet. Reload to try again.");
+    note('sign-note', "The station hasn't listed your call sign, so most people can't write to you yet. " + (lock ? 'Reload to try again.' : 'Setting a passphrase tries again.'));
     return false;
   }
 }
 
 function choosePassphrase(next) {
   pending = next;
+  $('keep-why').hidden = true;
   note('sign-note', '');
   show('choose');
   $('pass').focus();
 }
 
-$('make').onclick = () => choosePassphrase({ seed: c.newSeed(), inbox: [], erased: [], done: "Call sign ready. Click 'Use mine' in Transmit to send yourself a live test broadcast." });
+$('make').onclick = async () => {
+  store.drop('checked');
+  opened = withGiven([]);
+  erased = [];
+  $('given-next').hidden = true;
+  useSeed(c.newSeed());
+  moveFocus($('sign-title'), $('no-sign'));
+  drawInbox();
+  if (await register()) note('sign-note', "Call sign ready. Click 'Use mine' in Transmit to send yourself a live test broadcast.");
+};
 
-for (const id of ['pass', 'pass-again', 'unlock-pass', 'backup-pass', 'old-pass', 'new-pass', 'new-pass-again', 'code']) $(id).maxLength = PASS_MAX;
+function showPass(on) {
+  $('pass').type = on ? 'text' : 'password';
+  $('pass-show').textContent = on ? 'Hide' : 'Show';
+  $('pass-show').setAttribute('aria-pressed', String(on));
+}
+$('pass-show').onclick = () => showPass($('pass').type !== 'text');
+
+for (const id of ['pass', 'unlock-pass', 'backup-pass', 'old-pass', 'new-pass', 'new-pass-again', 'code']) $(id).maxLength = PASS_MAX;
 
 function passProblem(pass, again) {
   if ([...pass].length < PASS_MIN) return `Use at least ${PASS_MIN} characters. Four random words work well.`;
@@ -881,8 +908,10 @@ function passProblem(pass, again) {
 $('choose').onsubmit = async (e) => {
   e.preventDefault();
   const pass = $('pass').value;
-  const problem = passProblem(pass, $('pass-again').value);
+  const problem = passProblem(pass, pass);
   if (problem) return note('sign-note', problem);
+  showPass(false);
+  if (me) return keepSign(pass);
   if (store.get('vault') && !confirm(REPLACES)) return;
   $('given-next').hidden = true;
   $('choose-button').disabled = true;
@@ -911,6 +940,28 @@ $('choose').onsubmit = async (e) => {
   drawInbox();
   if (await register()) note('sign-note', done);
 };
+
+const KEEP_KEY = 'Next, press Show recovery key and keep a copy, in case you forget the passphrase.';
+// Saves the call sign they've been using, with whatever came in meanwhile.
+async function keepSign(pass) {
+  $('choose-button').disabled = true;
+  note('sign-note', 'Locking your key');
+  try {
+    const fresh = await newLock(pass);
+    if (!me) return; // deleted while we were working
+    writeVault(fresh);
+    lock = fresh;
+  } catch {
+    return note('sign-note', "This browser couldn't save your call sign, so it's still gone if this tab closes. Free up some space or memory and try again.");
+  } finally {
+    $('choose-button').disabled = false;
+  }
+  $('choose').reset();
+  moveFocus($('sign-title'), $('choose'));
+  drawKept();
+  await handing; // so a slow first listing can't write its note over ours
+  if (listed || await register()) note('sign-note', `Your call sign is saved. ${KEEP_KEY}`);
+}
 
 $('unlock').onsubmit = async (e) => {
   e.preventDefault();
@@ -1143,12 +1194,13 @@ function whoIs(typed) {
 
 const myName = () => names?.bySign.get(me?.sign)?.name;
 const signing = () => Boolean(myName() && !isTwoPerson() && !isByWords() && $('sign-as').checked);
-const nameBox = startNames({ $, call, sells: !STATION, getMe: () => me, myName, claimed: async () => { namesAt = 0; await updateNames(); } });
+const nameBox = startNames({ $, call, sells: !STATION, getMe: () => (lock ? me : null), myName, claimed: async () => { namesAt = 0; await updateNames(); } });
 $('names-link').onclick = () => { if (!$('name-box').hidden) $('name-box').open = true; };
 function drawNames() {
   $('names').hidden = $('names-link').hidden = !names;
-  $('names-how').hidden = Boolean(me);
-  $('name-box').hidden = !me || !names;
+  // Not before it's saved, or someone could burn tokens for a call sign they then lose.
+  $('names-how').hidden = Boolean(lock);
+  $('name-box').hidden = !lock || !names;
   $('sign-as-row').hidden = !myName() || isTwoPerson() || isByWords();
   $('sign-as-name').textContent = myName() ?? '';
   $('direct-anon').hidden = Boolean(myName());
@@ -1772,7 +1824,7 @@ function begin() {
     return;
   }
   if (!plain) return show('no-sign');
-  choosePassphrase({ seed: plain, inbox: store.get('inbox') ?? [], erased: store.get('erased') ?? [], from: slotNow() - KEEP, done: 'Your call sign is locked now.' });
+  choosePassphrase({ seed: plain, inbox: store.get('inbox') ?? [], erased: store.get('erased') ?? [], from: slotNow() - KEEP, done: `Your call sign is locked now. ${KEEP_KEY}` });
   $('upgrade').hidden = false;
 }
 

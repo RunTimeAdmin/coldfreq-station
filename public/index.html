@@ -324,15 +324,6 @@
           </form>
         </details>
       </div>
-      <form id="choose" hidden>
-        <p id="upgrade" hidden>Your key was saved here without protection. Set a passphrase to lock it.</p>
-        <p>Choose a passphrase. It locks your key, contacts and messages in this browser, and you'll type it each time you open the page.</p>
-        <label for="pass">Passphrase, 12 characters or more</label>
-        <input id="pass" type="password" autocomplete="new-password" required>
-        <label for="pass-again">Type it again</label>
-        <input id="pass-again" type="password" autocomplete="new-password" required>
-        <button id="choose-button" class="primary" type="submit">Set passphrase</button>
-      </form>
       <div id="locked" hidden>
         <form id="unlock">
           <p>Your call sign is locked. New messages will open once you unlock it.</p>
@@ -350,9 +341,22 @@
           </div>
         </details>
       </div>
-      <div id="has-sign" hidden>
+      <div id="sign-box" hidden>
         <p id="sign" class="sign mono"></p>
         <p class="hint">Give this to anyone you want to hear from. Keep a tab open or come back within a day, because broadcasts are erased after 24 hours.</p>
+      </div>
+      <form id="choose" hidden>
+        <p id="upgrade" hidden>Your key was saved here without protection. Set a passphrase to lock it.</p>
+        <p id="keep-why" hidden><strong>This call sign isn't saved yet.</strong> You can use it now, but if this tab closes or reloads, it's gone, along with any messages. Set a passphrase to keep it.</p>
+        <p>The passphrase locks your key, contacts and messages in this browser, and you'll type it each time you open the page.</p>
+        <label for="pass">Passphrase, 12 characters or more. Four random words work well.</label>
+        <div class="with-button">
+          <input id="pass" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required>
+          <button id="pass-show" type="button" aria-pressed="false" aria-controls="pass">Show</button>
+        </div>
+        <button id="choose-button" class="primary" type="submit">Set passphrase</button>
+      </form>
+      <div id="has-sign" hidden>
         <div class="row">
           <button id="copy" type="button">Copy</button>
           <button id="invite" type="button">Copy invite link</button>
@@ -389,7 +393,7 @@
       </div>
       <div id="names" class="names" hidden>
         <h3>Vanity names</h3>
-        <p id="names-how">Be NIGHTOWL in place of 20 random characters. $4.99 in COLDFREQ, and tokens used are burned. Get or unlock your call sign, and the form shows up here. <a href="/guide.html#vanity" target="_blank" rel="noopener">How it works</a></p>
+        <p id="names-how">Be NIGHTOWL in place of 20 random characters. $4.99 in COLDFREQ, and tokens used are burned. Get a call sign and set its passphrase, or unlock yours, and the form shows up here. <a href="/guide.html#vanity" target="_blank" rel="noopener">How it works</a></p>
       <details id="name-box" hidden>
         <summary id="name-title"></summary>
         <p id="name-have" hidden>People can write to that name in place of your call sign. Freqs you sign with it show the name to whoever you're writing to. Everyone else still hears numbers.</p>
