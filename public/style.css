@@ -98,15 +98,6 @@ p { margin: 0 0 .9rem; max-width: 60ch; }
   color: #f4f7fa;
 }
 
-.band {
-  font-size: .76rem;
-  color: var(--amber);
-  letter-spacing: .08em;
-  padding: .2rem .5rem;
-  border: 1px solid rgba(242, 169, 59, .35);
-  background: rgba(242, 169, 59, .08);
-}
-
 .lamp {
   width: 10px;
   height: 10px;
@@ -129,6 +120,7 @@ p { margin: 0 0 .9rem; max-width: 60ch; }
   gap: .65rem;
 }
 
+.cond, .rank-pill, .bar-btn, #clock { white-space: nowrap; }
 .cond {
   font-size: .7rem;
   letter-spacing: .08em;
@@ -1288,13 +1280,14 @@ details form { display: grid; gap: .55rem; justify-items: start; padding-top: .5
   .receiver[data-live="true"] .needle, .inbox { animation: none; }
 }
 
+@media (max-width: 68rem) { .cond { display: none; } } /* it's on the receiver too */
+@media (min-width: 56rem) { .bar-right { flex-wrap: nowrap; flex-shrink: 0; } }
 @media (max-width: 64rem) { .terms dl { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 52rem) { .desk, .puzzle, .exercise { grid-template-columns: 1fr; } }
 @media (max-width: 40rem) {
   .terms dl { grid-template-columns: 1fr; }
   .digits { grid-template-columns: repeat(2, 1fr); font-size: 1.7rem; }
   .with-button { flex-wrap: wrap; }
-  .band, .cond { display: none; }
   .dial-scale { flex-basis: 100%; letter-spacing: 0; }
 }
 
