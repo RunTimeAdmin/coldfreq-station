@@ -122,6 +122,9 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     earliest: () => (q.oldest.get().at ?? Infinity) - CLOCKS,
     // usd is null when there's no price to trust.
     setPrice: (usd, now) => { q.set.run('price', JSON.stringify({ usd, at: now })); },
+    // How much of the token is left, for the token page. In millionths, like every amount here.
+    supply: () => JSON.parse(q.get.get('supply')?.v ?? 'null'),
+    setSupply: (units, now) => { q.set.run('supply', JSON.stringify({ units, at: now })); },
     // The last hour of prices, kept so a restart doesn't put names on hold.
     samples: () => JSON.parse(q.get.get('samples')?.v ?? '[]'),
     setSamples: (list) => { q.set.run('samples', JSON.stringify(list)); },

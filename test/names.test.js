@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, createStation } from '../server.js';
 import { createNames, parseBlocklist } from '../names.js';
-import { BURN_ACCOUNT, MINT, createPricer, keepPrice, readBurns, unitsBurned } from '../burns.js';
+import { BURN_ACCOUNT, MINT, createPricer, keepPrice, readBurns, readSupply, unitsBurned } from '../burns.js';
 import * as c from '../src/crypto.js';
 import { NAMES_MAX, NAME_USD, TAG_SIZE, answerChallenge, claimCode, cleanName, codeHash, formatAmount, packTable, readTable, skeleton } from '../src/names.js';
 import { checkSigner, claimedSigner, makeSigner, sharedKey } from '../src/signer.js';
@@ -334,6 +334,22 @@ test('a removed name is gone for good, and a saved table can be put back', () =>
   assert.deepEqual(empty.paid(), [codeHash('y')]);
   assert.equal(empty.claim('BOBCAT', bob.sign, codeHash('y')), null, 'a burn paid for before the backup can still be used');
   names.close(); empty.close();
+});
+
+test('the token page says how many are left once we know, and a supply that makes no sense changes nothing', async () => {
+  const names = createNames(':memory:');
+  const { at, close } = await online(names);
+  const page = async () => (await fetch(`${at}/token.html`)).text();
+  const solanaSays = (amount, decimals = 6) => async () => ({ value: { amount, decimals } });
+  assert.doesNotMatch(await page(), /How many are left/);
+  await readSupply(names, solanaSays('905953383188163'), Date.UTC(2026, 11, 31, 14, 5));
+  assert.match(await page(), /94,046,617 of them \(9\.4%\) have been burned, which leaves <b>905,953,383<\/b>\. We read that from Solana on December 31, 2026 at 14:05 UTC/);
+  for (const bad of [solanaSays('1000000000000001'), solanaSays('-5'), solanaSays('<b>'), solanaSays(undefined), solanaSays('5', 9)]) await assert.rejects(readSupply(names, bad), /no sense/);
+  assert.match(await page(), /905,953,383/);
+  await close();
+  const none = await online(null);
+  assert.doesNotMatch(await (await fetch(`${none.at}/token.html`)).text(), /How many are left/);
+  await none.close();
 });
 
 test('amounts read the way a wallet takes them', () => {
