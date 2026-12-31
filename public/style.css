@@ -1566,4 +1566,8 @@ a.bar-btn:hover { border-color: var(--amber); }
 .foot a { padding: .4rem 0; color: var(--ink); text-underline-offset: .2em; }
 .foot a:hover { color: var(--amber-hot); }
 .guide .mono { overflow-wrap: anywhere; }
+/* Only in a phone or tablet's browser. Opened from the home screen, there's nothing left to do. */
+.phone-note { display: none; margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--bezel); }
+.phone-note a { color: var(--amber-hot); text-underline-offset: .2em; }
+@media (hover: none) and (pointer: coarse) and (display-mode: browser) { .phone-note { display: block; } }
 .token-address { padding: .9rem 1rem; border: 1px solid var(--bezel); color: var(--amber-hot); overflow-wrap: anywhere; user-select: all; }
