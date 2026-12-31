@@ -188,12 +188,13 @@ test('decoys keep airing while messages wait', () => {
   s.close();
 });
 
-test('the token page is filled in and shows one address', () => {
+test('the token page is filled in, and the front page shows the same address', () => {
   const page = (name) => readFileSync(new URL(`../public/${name}.html`, import.meta.url), 'utf8');
   for (const name of ['token', 'terms']) assert.ok(!page(name).includes('[['), `${name}.html still has a blank to fill in`);
   const address = page('token').match(/token-address mono">([1-9A-HJ-NP-Za-km-z]{32,44})</)?.[1];
   assert.ok(address, 'a Solana address');
   assert.ok(page('token').includes(`explorer.solana.com/address/${address}"`), 'the link goes to the same address');
+  assert.ok(page('index').includes(`id="token-address" class="token-address mono">${address}<`), 'the front page shows the same address');
 });
 
 test('the web side refuses bad sizes, other sites, unknown files and floods', async (t) => {
