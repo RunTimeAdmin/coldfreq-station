@@ -85,7 +85,7 @@
   </div>
 </section>
 
-<main>
+<main id="main">
   <section class="air" aria-labelledby="title">
     <div class="lead">
       <div class="headline">
@@ -353,6 +353,7 @@
           <button id="copy" type="button">Copy</button>
           <button id="invite" type="button">Copy invite link</button>
           <button id="invite-short" type="button">Copy short link</button>
+          <button id="qr" type="button" aria-expanded="false" aria-controls="qr-box">Show QR code</button>
           <button id="lock-now" type="button">Lock now</button>
           <button id="alerts" type="button" hidden>Alert me to freqs</button>
           <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
@@ -360,6 +361,11 @@
           <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
           <button id="burn" class="danger" type="button">Delete</button>
+        </div>
+        <div id="qr-box" hidden>
+          <canvas id="qr-code" role="img" aria-label="QR code for the link below"></canvas>
+          <p id="qr-link" class="mono"></p>
+          <p class="hint">Scan it with a phone camera to write to you. It holds this link and nothing else.</p>
         </div>
         <div id="backup-box" hidden>
           <p id="backup-key" class="mono key"></p>
@@ -430,6 +436,11 @@
         <span class="badge mono">MAX 1,000 BYTES</span>
       </div>
       <p class="hint">A freq (say <em>freek</em>) is a message sent on ColdFreq.</p>
+      <div id="direct" hidden>
+        <p>Write it below and press <b>Send a freq</b>. You don't need an account. Your browser locks it so only they can read it, then the station broadcasts it to everyone.</p>
+        <p id="direct-anon">It doesn't say who it's from. If you want them to know, put that in the message.</p>
+        <p class="hint">ColdFreq is a prototype, so don't send anything that could hurt you if it leaked. The site can see your IP address, like any website, but not what you wrote or who it's for.</p>
+      </div>
       <form id="save-contact"></form>
       <div id="contacts-box" hidden>
         <h3 id="contacts-title">Contacts</h3>
@@ -497,6 +508,7 @@
         <p class="hint">Say them, write them down or text them, but don't post them. Anyone with these words can read this freq. Copy them now, because the page forgets them when you close it or send another. The freq is erased 24 hours after it airs.</p>
       </div>
       <p id="send-note" class="note" role="status"></p>
+      <button id="direct-all" type="button" hidden>See the whole site</button>
     </section>
   </div>
 

@@ -1224,6 +1224,16 @@ summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 
 .given { padding-block: .8rem; margin-bottom: 1.4rem; }
 .given details { margin: 0; }
 #given-progress { min-height: 1.5em; margin: .7rem 0 0; font-size: .88rem; color: var(--amber-hot); }
+/* A name link shows the send box and nothing else. */
+main.direct > :not(.desk), main.direct .desk > :first-child, main.direct :is(#contacts-box, #code-box, #save-row, #to-label, #to-row, #two-person-row, label[for="by-words"]) { display: none; }
+main.direct .desk { display: block; max-width: 40rem; margin-inline: auto; }
+#direct-all { margin-top: 1rem; }
+#send-title { scroll-margin-top: 12rem; } /* clear of the top bar, which is tall on a phone */
+#direct { margin-bottom: 1.2rem; }
+#direct p { margin-bottom: .7rem; }
+#qr-box { margin-top: 1rem; }
+#qr-code { display: block; width: 14rem; max-width: 100%; height: auto; image-rendering: pixelated; }
+#qr-link { margin: .6rem 0; overflow-wrap: anywhere; }
 .given a { color: var(--amber-hot); }
 #answer-row { margin-top: .9rem; }
 #hand-over .hint { margin-top: .7rem; }

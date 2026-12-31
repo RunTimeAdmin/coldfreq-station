@@ -1,4 +1,5 @@
 import * as c from './crypto.js';
+import { qrCode } from './qr.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
 import { UNLOCKED, startWatch, stopWatch, watching } from './watch.js';
@@ -44,6 +45,7 @@ let found = false;     // the scan opened a message that isn't in the vault yet
 let rescan = null;     // slot to look back to after unlocking or restoring
 let given = null;      // { secretKey, id }, the key from five words someone gave us, and the freq it opened
 let opened = []; // [{ slot, id, text, words, from, by, nick, sig }]. from is a call sign proven by code word, by is one proven by its key, nick is its name back then, sig is a proof not checked yet, and words means five words opened it
+let namesKnown = false; // the station has said which names it has, or that it has none
 let names = null;      // the station's vanity names, from readTable(), or null if it has none
 let namesAt = 0;       // when to ask for them again, by performance.now()
 let contacts = [];     // [{ name, sign, code, key, nick }], where code is a key made from a code word, key is their public key and nick is their vanity name, all optional
@@ -113,6 +115,7 @@ async function updateNames() {
     const res = await call(`/api/names?have=${names?.tag ?? ''}`);
     if (res.status === 200) names = readTable(await readBytes(res, TABLE_MAX));
     else if (res.status === 404) names = null;
+    namesKnown ||= res.ok || res.status === 304 || res.status === 404;
     if (me) pinNames();
     drawNames();
   } catch { /* the old table is still good, and we ask again next time */ }
@@ -895,7 +898,28 @@ async function copy(text, done) {
 }
 $('copy').onclick = () => copy(me.sign, 'Call sign copied.');
 $('invite').onclick = () => copy(c.inviteLink(STATION || location.origin, me.sign, me.publicKey), "Invite link copied. Whoever opens it gets this page with your call sign filled in. It's long because it holds your public key, so it works even if the station's list drops you.");
-$('invite-short').onclick = () => copy(c.inviteLink(STATION || location.origin, me.sign), "Short link copied. It only works while your call sign is on the station's list.");
+// Uses their name if they have one. A name comes with its key, so that link works even if the station's list drops them.
+const shortLink = () => c.inviteLink(STATION || location.origin, myName() ?? me.sign);
+$('invite-short').onclick = () => copy(shortLink(), myName() ? `Link copied. Anyone who opens it can send a freq to ${myName()}, with no call sign of their own.` : "Short link copied. It only works while your call sign is on the station's list.");
+
+function drawQr() {
+  if (!me) $('qr-box').hidden = true;
+  $('qr').setAttribute('aria-expanded', String(!$('qr-box').hidden));
+  $('qr').textContent = $('qr-box').hidden ? 'Show QR code' : 'Hide QR code';
+  if ($('qr-box').hidden || $('qr-link').textContent === shortLink()) return;
+  const link = shortLink(), code = qrCode(link);
+  $('qr-link').textContent = link;
+  $('qr-code').hidden = !code; // a station with a very long address
+  const pen = code && $('qr-code').getContext('2d');
+  if (!pen) return;
+  const cell = 8, edge = 4;
+  $('qr-code').width = $('qr-code').height = (code.length + edge * 2) * cell;
+  pen.fillStyle = '#fff';
+  pen.fillRect(0, 0, $('qr-code').width, $('qr-code').height);
+  pen.fillStyle = '#000';
+  code.forEach((row, y) => row.forEach((on, x) => { if (on) pen.fillRect((x + edge) * cell, (y + edge) * cell, cell, cell); }));
+}
+$('qr').onclick = () => { $('qr-box').hidden = !$('qr-box').hidden; drawQr(); };
 
 $('backup').onclick = () => {
   const reveal = $('backup-box').hidden;
@@ -1024,6 +1048,9 @@ function drawNames() {
   $('name-box').hidden = !me || !names;
   $('sign-as-row').hidden = !myName() || isTwoPerson() || isByWords();
   $('sign-as-name').textContent = myName() ?? '';
+  $('direct-anon').hidden = Boolean(myName());
+  if (linkName && namesKnown && !names?.byName.has(linkName)) note('send-note', noName(linkName));
+  drawQr();
   nameBox.draw();
   drawContacts();
 }
@@ -1141,9 +1168,38 @@ function keepKeys(keys) {
   saveVault();
 }
 
+// A link with a vanity name, like #to=NIGHTOWL, opens the send box on its own. The name stays in the browser, and
+// it's looked up in the table every page downloads.
+let linkName = null;
+const noName = (name) => (namesKnown ? `Nobody on this station has the name ${name}. Check the link or the spelling, or use their call sign.` : `Still looking up ${name}. Try again in a few seconds.`);
+function openNameLink(name) {
+  linkName = name;
+  $('main').classList.toggle('direct', Boolean(name));
+  $('direct').hidden = $('direct-all').hidden = !name;
+  $('send-title').textContent = name ? `Send a freq to ${name}` : 'Transmit';
+  if (!name) return;
+  if (isByWords()) { $('by-words').checked = false; drawByWords(); }
+  if (isTwoPerson()) { $('two-person-toggle').checked = false; $('two-person-toggle').onchange(); }
+  note('send-note', '');
+  setTo(name);
+  drawNames();
+}
+$('direct-all').onclick = () => { openNameLink(null); $('send-title').scrollIntoView(); };
+
 function readInvite() {
+  const name = cleanName(new URLSearchParams(location.hash.slice(1, 2000)).get('to') ?? '');
+  if (name) {
+    history.replaceState(null, '', location.pathname);
+    openNameLink(name);
+    return $('send-title').scrollIntoView();
+  }
   const invite = c.readInviteLink(location.hash);
-  if (invite === undefined) return;
+  if (invite === undefined) {
+    if (!linkName || !location.hash) return;
+    openNameLink(null); // a button in the top bar, for a part of the page that was hidden
+    return document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
+  openNameLink(null);
   const sign = invite?.sign;
   if (invite?.key) { invited.set(sign, invite.key); keepKeys(invited); }
   history.replaceState(null, '', location.pathname);
@@ -1239,7 +1295,7 @@ $('send').onsubmit = async (e) => {
   const code = twoP ? null : codeOf(to);
   const from = me?.sign;
   const as = signing() ? { name: myName(), seed: me.seed.slice(), key: me.publicKey } : null; // a copy, since Lock now wipes the seed
-  if (!to && !byWords) return note('send-note', names && cleanName($('to').value) ? whoIs($('to').value) || "Nobody on this station has that name. Check the spelling, or use their call sign." : 'A call sign has 20 letters and numbers. Check it and try again.');
+  if (!to && !byWords) return note('send-note', (names || linkName) && cleanName($('to').value) ? whoIs($('to').value) || noName(cleanName($('to').value)) : 'A call sign has 20 letters and numbers. Check it and try again.');
   if (twoP && !to2) return note('send-note', whoIs($('to2').value) || 'Officer B needs a valid 20-character call sign.');
   if (!text) return note('send-note', 'Write something first.');
   if (left() < 0) return note('send-note', 'That message is too long.');
