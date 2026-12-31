@@ -95,7 +95,7 @@ The page covers what the software does. If you keep backups or logs, or your sch
 
 ### A class or a meetup
 
-People in one room usually share one internet address, and the station limits each address to 5 new call signs and 10 messages every 10 minutes. Tell `setup.sh` how many people that is, or set `SHARED_VISITORS`, or most of a class can't sign up. 100 is the most.
+People in one room usually share one internet address, and the station limits each address to 5 new call signs and 10 messages every 10 minutes. Tell `setup.sh` how many people that is, or set `SHARED_VISITORS`, or most of a class can't sign up. 100 is the most. There's a [45-minute lesson](docs/class-guide.md) you can follow.
 
 A setting of 30 makes every limit 30 times as high for every address, so one person could crowd out the rest. If the station stays up after the class, set it back to 1.
 
