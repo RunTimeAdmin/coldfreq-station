@@ -5,6 +5,7 @@ import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
 import { UNLOCKED, startWatch, stopWatch, watching } from './watch.js';
 import { moveFocus } from './focus.js';
+import { ICON } from './icon.js';
 import { readRecoveryKey, recoveryKey, seedText } from './recovery.js';
 import { startPuzzle } from './puzzle-view.js';
 import { startExercise } from './exercise-view.js';
@@ -16,7 +17,7 @@ import { CHALLENGE_SIZE, TABLE_MAX, cleanName, readTable } from './names.js';
 import { startNames } from './names-view.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
 import { BACKUP_MAX, makeBackup, openBackup } from './backup.js';
-import { INTRO_AT, MESSAGE_OVER, digitTime, onRadioState, playSlot, readWave, resumeRadio, setVoice, setVolume, startRadio, stopRadio } from './audio.js';
+import { INTRO_AT, MESSAGE_OVER, chime, digitTime, onRadioState, playSlot, readWave, readyChime, resumeRadio, setVoice, setVolume, startRadio, stopRadio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const STATION = document.documentElement.dataset.station ?? ''; // set in the extension, which isn't served by the station
@@ -585,6 +586,27 @@ function alertAway() {
   try { showAlert("You've got a freq. Open the ColdFreq tab to read it."); } catch { /* the browser changed its mind, and the message is on the page anyway */ }
 }
 
+// Chrome asks for the page's icon again when the page first makes a sound. If that sound is the one for a freq, the station would see
+// the request and know which broadcast was ours. So the icon is kept in the page. The extension has its own copy and asks nobody.
+if (!STATION) document.querySelector('link[rel="icon"]')?.setAttribute('href', `data:image/svg+xml,${encodeURIComponent(ICON)}`);
+
+// The sound for a freq, on unless it's been muted.
+let chimes = store.get('chime') !== false;
+const drawChime = () => { $('chime').textContent = chimes ? 'Mute the freq sound' : 'Turn on the freq sound'; };
+$('chime').hidden = typeof AudioContext === 'undefined';
+$('chime').onclick = () => {
+  chimes = !chimes;
+  try { store.set('chime', chimes); } catch { /* storage is full or off, so it lasts until the page closes */ }
+  if (chimes) {
+    readyChime();
+    chime().catch(() => {});
+  }
+  drawChime();
+  note('sign-note', chimes ? "That's the sound you'll hear when a freq opens here." : 'The freq sound is off.');
+};
+drawChime();
+document.addEventListener('click', readyChime, { once: true });
+
 $('alerts').onclick = async () => {
   if (alertsOn()) {
     store.drop('alerts');
@@ -610,7 +632,10 @@ function drawInbox() {
   const show = opened.filter((m) => !held(m.slot));
   shown = show.map((m) => m.id);
   drawGiven();
-  if (shown.filter((id) => unseen.delete(id)).length) alertAway();
+  if (shown.filter((id) => unseen.delete(id)).length) {
+    alertAway();
+    if (chimes) chime().catch(() => {});
+  }
   $('erase-all').hidden = show.length < 2;
   $('inbox-section').hidden = !show.length;
   const signature = JSON.stringify([show.map((m) => [m.id, senderOf(m)]), [...unlockedDrops.keys()]]);

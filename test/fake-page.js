@@ -44,9 +44,9 @@ export async function openPage(storage, answer, here = 'https://station.test') {
   const requests = [];
   const realInterval = globalThis.setInterval;
   define('localStorage', { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { if (storage.full?.(k)) throw new Error('full'); storage.set(k, String(v)); }, removeItem: (k) => storage.delete(k) });
-  define('document', { getElementById: (id) => els[id] ?? null, documentElement: { dataset: { station: here } }, createElement: (tag) => new El(tag), querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, hidden: false, activeElement: null });
+  const listeners = {}, clicked = [], icon = new El('link');
+  define('document', { getElementById: (id) => els[id] ?? null, documentElement: { dataset: { station: here } }, createElement: (tag) => new El(tag), querySelector: (what) => (what === 'link[rel="icon"]' ? icon : null), querySelectorAll: () => [], addEventListener(name, run) { if (name === 'click') clicked.push(run); }, hidden: false, activeElement: null });
   define('location', { hash: '', pathname: '/', origin: 'https://station.test', reload() {} });
-  const listeners = {};
   define('window', { addEventListener(name, run) { listeners[name] = run; } });
   define('history', { replaceState() {} });
   define('matchMedia', () => ({ matches: true }));
@@ -69,5 +69,5 @@ export async function openPage(storage, answer, here = 'https://station.test') {
   });
   await import(`../src/app.js?page=${++opened}`);
   globalThis.setInterval = realInterval;
-  return { $: (id) => els[id], fire: (name) => listeners[name](), requests, close: closeLast };
+  return { $: (id) => els[id], fire: (name) => listeners[name](), icon, click: () => clicked.forEach((run) => run()), requests, close: closeLast };
 }
