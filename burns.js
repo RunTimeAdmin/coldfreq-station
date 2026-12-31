@@ -58,8 +58,10 @@ export async function readBurns(names, rpc, now = Date.now(), account = BURN_ACC
   for (let before; ;) {
     const page = await rpc('getSignaturesForAddress', [account, { limit: PAGE, commitment: 'finalized', ...(until && { until }), ...(before && { before }) }]);
     fresh.push(...page);
-    if (page.length < PAGE) break;
-    before = page.at(-1).signature;
+    // Anything older than our oldest order can't be a payment for one.
+    const last = page.at(-1);
+    if (page.length < PAGE || (last.blockTime && last.blockTime * 1000 < names.earliest())) break;
+    before = last.signature;
   }
   // Reading each one takes a request, and a new or restored table has the whole history to get past. Going by the orders and not by
   // a number of days means a payment still counts after this has been down for a while.
