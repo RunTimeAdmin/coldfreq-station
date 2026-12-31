@@ -273,6 +273,8 @@ test("somebody else's station shows its own name and none of our token, policies
   assert.match(pages['about.html'], /run by &#34;Ms\. Rivera&#34;\. To reach them: <a href="mailto:rivera@example\.com"/);
   assert.match(pages['guide.html'], /goes to station\.example,/);
   assert.match(pages['robots.txt'], /Disallow: \/api\//);
+  const app = await (await fetch(`${base}/app.webmanifest`)).json();
+  assert.deepEqual([app.name, app.short_name], ['<b>Room 12', '<b>Room 12'], 'on a home screen too');
   const contact = (STATION_CONTACT) => theirPages(readStation({ STATION_CONTACT }, '')).get('about.html').toString().match(/To reach them: (.*?)\.<\/p>/)?.[1];
   assert.match(contact('https://club.example/us'), /^<a href="https:\/\/club\.example\/us"/);
   for (const plain of ['javascript:alert(1)', 'http://club.example', 'the desk by the door', 'a@b?bcc=c@d']) assert.doesNotMatch(contact(plain), /<a/, plain);
@@ -291,6 +293,14 @@ test('coldfreq.com keeps its own pages, and has no page about somebody else', as
   assert.equal((await get('about.html')).status, 404);
   assert.match(await (await get('')).text(), /id="token-address"/);
   assert.match(await (await get('contact.html')).text(), /mailto:david@runtimeadmin\.com/);
+  const sent = await get('app.webmanifest');
+  assert.equal(sent.headers.get('content-type'), 'application/manifest+json');
+  const app = await sent.json();
+  assert.equal(app.name, 'ColdFreq');
+  for (const { src, sizes } of app.icons) {
+    const png = Buffer.from(await (await get(src.slice(1))).arrayBuffer());
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
+  }
 });
 
 test('a class of 30 behind one address can all sign up and send', async (t) => {

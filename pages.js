@@ -57,6 +57,7 @@ export function theirPage(html, { host, name, owner, contact }) {
 export function theirPages(station) {
   const pages = new Map(ONLY_OURS.map((file) => [file, null]));
   for (const file of ['index.html', 'guide.html', 'about.html', '404.html']) pages.set(file, Buffer.from(theirPage(readFileSync(at(file), 'utf8'), station)));
+  pages.set('app.webmanifest', Buffer.from(JSON.stringify({ ...JSON.parse(readFileSync(at('app.webmanifest'), 'utf8')), name: station.name, short_name: station.name })));
   pages.set('robots.txt', Buffer.from(readFileSync(at('robots.txt'), 'utf8').replace(/^Sitemap:.*$/m, '').trimEnd() + '\n'));
   return pages;
 }
