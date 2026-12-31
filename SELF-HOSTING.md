@@ -68,7 +68,7 @@ One airs a week, counted from the start date you gave the locks.
 
 ### Back up the call sign list
 
-The list of public keys is the only thing worth keeping. Everything else on the station is gone within a day.
+The list of public keys is the main thing worth keeping. Broadcasts are gone within a day. Daily keys aren't in the copy, so after a restore, contacts who had one can't be written to until they next unlock.
 
 ```bash
 docker compose -f docker-compose.selfhost.yml exec -T coldfreq node deploy/keys.js save > keys.bin

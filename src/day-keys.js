@@ -12,7 +12,7 @@ import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { DAILY, KEM_SIZE, NONCE, PACKET_SIZE, TEXT_MAX, packBody, readBody } from './crypto.js';
+import { DAILY, KEM_SIZE, NONCE, PACKET_SIZE, TEXT_MAX, packBody, readBody, seal } from './crypto.js';
 
 export const DAILY_TEXT_MAX = TEXT_MAX - 3 - 16; // the inner layer's day and tag
 export const DAYS_KEPT = 2; // a freq can wait in the queue, and then it's on the station for 24 hours
@@ -94,7 +94,38 @@ export function packDayTable(day, entries) {
   return out;
 }
 
+// Skips anything past DAY_TABLE_MAX people. The tag is worked out here, for the same reason as in readTable() in names.js.
+export const DAY_TABLE_MAX = 20 + 50_000 * DAY_RECORD;
+export function readDayTable(data) {
+  if (data.length < 20) throw new Error('Not a table');
+  const keys = new Map();
+  for (let at = 20; at + DAY_RECORD <= Math.min(data.length, DAY_TABLE_MAX); at += DAY_RECORD) {
+    keys.set(bytesToHex(data.subarray(at, at + 16)), data.slice(at + 16, at + DAY_RECORD));
+  }
+  return { tag: bytesToHex(sha256(data.subarray(16)).subarray(0, 16)), day: new DataView(data.buffer, data.byteOffset).getUint32(16), keys };
+}
+
 // ---- locking and opening
+
+// Locks a freq for whoever has key, or to a key nobody has if there's no key, so the station still gets a packet.
+// had says they've had a daily key before. If theirs is missing now, the station may be hiding it, so that one goes to nobody as well.
+// It does the same work whatever happens, or the station could leave somebody's key out and tell from the time whether we wrote to them.
+// Returns { packet, daily, refused }, where refused is why nobody can open it: 'unlisted', 'no day key' or null.
+export function lockTo(key, had, table, text, makeProof, sign) {
+  const spare = kem.keygen().publicKey;
+  const spareDay = x25519.getPublicKey(crypto.getRandomValues(new Uint8Array(32)));
+  const found = table.keys.get(bytesToHex(dayId(key ?? spare)));
+  const tryKey = (dayKey) => x25519.getSharedSecret(crypto.getRandomValues(new Uint8Array(32)), dayKey);
+  let works = true;
+  try { tryKey(found ?? spareDay); } catch { works = false; tryKey(spareDay); } // a bad key is refused before the slow part, so do that anyway
+  const refused = !key ? 'unlisted' : (found ? !works : had) ? 'no day key' : null;
+  const to = refused ? spare : key;
+  const daily = Boolean(found && !refused);
+  const rest = [text, makeProof, sign && ((body) => sign(to, body))];
+  const withDay = sealDaily(daily ? to : spare, daily ? found : spareDay, table.day, ...(daily ? rest : ['']));
+  const without = seal(daily ? spare : to, ...(daily ? [''] : rest));
+  return { packet: daily ? withDay : without, daily, refused };
+}
 
 // Throws if the day's key is one that would make the secret guessable.
 export function sealDaily(publicKey, dayKey, day, text, makeProof, makeSigner) {

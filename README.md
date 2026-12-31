@@ -44,7 +44,7 @@ flowchart LR
 
 1. You get a call sign. Your browser makes the key pair. The call sign is a fingerprint of the public key, so the station can't pass off a different key as yours.
 2. You write to someone. Your browser downloads the whole list of public keys and finds theirs itself, so the station never hears a name.
-3. It gets locked. A two-letter message and a full 1,000 bytes come out the same size as each other, and the same size as filler.
+3. It gets locked. A two-letter message and a full page of text come out the same size as each other, and the same size as filler.
 4. It airs. Messages are picked at random and mixed with filler. At least some filler is likely in every broadcast, even when the queue is full.
 5. Everyone tries it. One browser opens it. The station erases it after 24 hours.
 
@@ -58,7 +58,7 @@ The locks are X-Wing (ML-KEM-768 with X25519) and ChaCha20-Poly1305, from Paul M
 | Who a message is for | Yes, apart from some [small leaks](docs/how-it-works.md#what-can-still-leak) |
 | Who sent it | Hidden from listeners. The station sees the internet address that sent it, unless you reach it over [Tor](SELF-HOSTING.md#6-tor-onion-service). |
 | Your saved key, contacts and messages | Encrypted in the browser under your passphrase |
-| Old messages, if your recovery key is stolen | **No.** The key opens every packet the thief saved. |
+| Old messages, if your recovery key is stolen | Yes, two to three days after they were sent, if they were locked with a [daily key](docs/how-it-works.md#daily-keys) and you've unlocked since. Two-person messages and Send by words aren't. |
 | You, if the server is taken over | **Not on the website.** It could send altered code that copies your key. |
 
 The last row is the weak spot of nearly every encrypted web app. The [browser extension](docs/extension.md), now in the [Chrome Web Store](https://chromewebstore.google.com/detail/coldfreq/afjjdciciammnefpenoomhkgakecphob), fixes most of it by carrying its own copy of the code, so the station only supplies data.

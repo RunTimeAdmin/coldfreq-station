@@ -55,7 +55,7 @@
     <div class="lab-grid">
       <div>
         <h3>1. Fixed-Size Traffic Padding</h3>
-        <p>Whether you send "ok" or a 1,000-byte dispatch, the packet on the wire is always 2,138 bytes. Empty slots and half of all queued slots air decoys sealed to throwaway keys.</p>
+        <p>Whether you send "ok" or a full page, the packet on the wire is always 2,138 bytes. Empty slots and half of all queued slots air decoys sealed to throwaway keys.</p>
       </div>
       <div>
         <h3>2. Everyone Downloads Everything</h3>
@@ -339,7 +339,7 @@
         </form>
         <details>
           <summary>I forgot it</summary>
-          <p>Nobody can reset it. With your recovery key you can set a new one, but you'll lose your contacts, and any saved messages that aired more than 24 hours ago. A backup file brings those back if you know the passphrase it was saved with.</p>
+          <p>Nobody can reset it. With your recovery key you can set a new one, but you'll lose your contacts and saved messages, and most freqs from the last day won't open. A backup file brings back your contacts and saved messages if you know the passphrase it was saved with.</p>
           <div class="row">
             <button id="forgot" type="button">Use recovery key or backup</button>
             <button id="burn-locked" class="danger" type="button">Delete</button>
@@ -433,7 +433,7 @@
     <section class="panel" aria-labelledby="send-title">
       <div class="panel-head">
         <h2 id="send-title">Transmit</h2>
-        <span class="badge mono">MAX 1,000 BYTES</span>
+        <span class="badge mono">MAX 981 BYTES</span>
       </div>
       <p class="hint">A freq (say <em>freek</em>) is a message sent on ColdFreq.</p>
       <div id="direct" hidden>
@@ -499,7 +499,7 @@
         <p id="send-wait" class="hint" role="status" hidden></p>
         <div class="row spread">
           <button id="send-button" class="primary" type="submit">Send a freq</button>
-          <span id="count" class="mono count">1000 left</span>
+          <span id="count" class="mono count">981 left</span>
         </div>
       </form>
       <div id="hand-over" hidden>
@@ -528,6 +528,7 @@
     <dl>
       <div><dt>The words stay secret</dt><dd>Your browser locks each message before it leaves, and your key never goes to the station.</dd></div>
       <div><dt>So does the recipient</dt><dd>Everyone downloads every broadcast and tries to open it. Nobody watching can see who one was for, and neither can the station.</dd></div>
+      <div><dt>Old freqs stay shut</dt><dd>Your browser makes a new key for each day and deletes it two days after the day ends, or when you next unlock. After that, a stolen recovery key can't open that day's freqs. Two-person messages and Send by words don't have this yet.</dd></div>
       <div><dt>You have to trust this site</dt><dd>Your browser runs whatever code the site sends. If someone took over the site, or its owner turned on you, altered code could copy your passphrase, key, contacts and messages.</dd></div>
       <div><dt>The sender is only partly hidden</dt><dd>Listeners can't tell which broadcast is a message, though a very busy station gives hints. The station can see that your internet address sent something.</dd></div>
       <div><dt>Proof of who wrote it is optional</dt><dd>If you and a contact both save the same code word, their messages are marked as proven. Without one, a message could be from anyone, whatever it says.</dd></div>

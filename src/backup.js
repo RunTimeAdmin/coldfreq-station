@@ -41,7 +41,7 @@ function clean(data) {
       if (names.has(name) || signs.has(x.sign)) return [];
       names.add(name);
       signs.add(x.sign);
-      return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }), ...(isText(x.nick) && cleanName(x.nick) === x.nick && { nick: x.nick }) }];
+      return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }), ...(isText(x.nick) && cleanName(x.nick) === x.nick && { nick: x.nick }), ...(x.daily === true && { daily: true }) }];
     }),
   };
 }

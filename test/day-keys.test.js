@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../src/crypto.js';
 import { createServer, createStation } from '../server.js';
-import { DAILY_TEXT_MAX, DAYS_AHEAD, DAYS_KEPT, DAY_RECORD, dayAt, dayId, dayKey, moveDays, openDaily, packDayPost, packDays, publicDays, readDays, sealDaily, startDays } from '../src/day-keys.js';
+import { DAILY_TEXT_MAX, DAYS_AHEAD, DAYS_KEPT, DAY_RECORD, dayAt, dayId, dayKey, lockTo, moveDays, openDaily, packDayPost, packDayTable, packDays, publicDays, readDayTable, readDays, sealDaily, startDays } from '../src/day-keys.js';
 import { makeChallenge } from '../src/names.js';
 import { makeBackup, openBackup } from '../src/backup.js';
 import { packSlot } from '../src/feed.js';
@@ -345,4 +345,160 @@ test('the page hands them out after an unlock, once, and only when they are save
   assert.equal(asked(page, '/api/days/challenge'), 0);
   page.close();
   assert.deepEqual(Buffer.from(station.daysAt(today)[0].key), Buffer.from(pub(today, days)));
+});
+// ---- sending with them
+
+const today = () => dayAt(Date.now());
+const tableOf = (list, day = today()) => packDayTable(day, list.map(([who, key]) => ({ who: dayId(who.publicKey), key })));
+
+test('the page reads the table the station packs, and works out the tag itself', () => {
+  const people = Array.from({ length: 3 }, person), keys = people.map(() => pub(today(), startDays(today())));
+  const data = tableOf(people.map((x, i) => [x, keys[i]]));
+  const got = readDayTable(data);
+  assert.equal(got.day, today());
+  assert.equal(got.keys.size, 3);
+  people.forEach((x, i) => assert.deepEqual(got.keys.get(Buffer.from(dayId(x.publicKey)).toString('hex')), keys[i]));
+  assert.equal(got.tag, Buffer.from(data.subarray(0, 16)).toString('hex'));
+  const marked = data.slice();
+  marked.fill(7, 0, 16);
+  assert.equal(readDayTable(marked).tag, got.tag, 'a station cannot mark a page with a tag of its own');
+  assert.throws(() => readDayTable(new Uint8Array(5)));
+});
+
+// Sends one freq. Returns the packets, the requests it made, the note and what's left in the box.
+async function send(to, { table = tableOf([]), keys = [to.publicKey], contact = null, text = 'meet at noon' } = {}) {
+  const seed = c.newSeed(), packets = [];
+  const contacts = contact ? [{ name: 'Ann', sign: to.sign, ...contact }] : [];
+  const storage = new Map([['ns-vault', JSON.stringify(closeVault(lock, { seed: seedText(seed), inbox: [], erased: [], contacts, days: packDays(startDays(today() - DAYS_KEPT)) }))]]);
+  const page = await openPage(storage, ({ path, body }) => {
+    if (path === '/api/keys' && !body) return { body: Buffer.concat(keys) };
+    if (path === '/api/days' && !body) return { body: table };
+    if (path === '/api/send') { packets.push(body); return { status: 202 }; }
+    return path === '/api/broadcasts' ? { body: new Uint8Array(0) } : { status: 204 };
+  });
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await new Promise((r) => setTimeout(r, 150));
+  const from = page.requests.length;
+  page.$('to').value = to.sign;
+  page.$('text').value = text;
+  await page.$('send').submit();
+  const requests = page.requests.slice(from).map((r) => r.path);
+  const result = { packets, requests, note: page.$('send-note').textContent, left: page.$('text').value };
+  page.close();
+  return { ...result, contacts: (await openVault(PASS, JSON.parse(storage.get('ns-vault')))).data.contacts };
+}
+const ASKS = ['/api/keys/index', '/api/keys', '/api/days', '/api/send'];
+
+test('a freq uses the daily key if there is one, and says so if not', async () => {
+  const ann = person(), days = startDays(today());
+  const locked = await send(ann, { table: tableOf([[person(), pub(today(), startDays(today()))], [ann, pub(today(), days)]]), contact: {} });
+  const got = c.open(ann.secretKey, locked.packets[0]);
+  assert.ok(got.daily && got.text === undefined, 'the permanent key only opens the outer layer');
+  assert.equal(openDaily(got.daily, days).text, 'meet at noon');
+  assert.doesNotMatch(locked.note, /daily key/);
+  assert.equal(locked.left, '');
+  assert.equal(locked.contacts[0].daily, true, 'remembered for next time');
+  const plain = await send(ann, { contact: {} });
+  assert.equal(c.open(ann.secretKey, plain.packets[0]).text, 'meet at noon');
+  assert.match(plain.note, /don't have a daily key yet/);
+  assert.equal(plain.contacts[0].daily, undefined);
+  assert.deepEqual([locked.requests, plain.requests], [ASKS, ASKS]);
+});
+
+test('a daily key that has gone missing or does not work sends filler, and the page says why', async () => {
+  const ann = person(), days = startDays(today());
+  const cases = [
+    { contact: { daily: true } }, // the station leaves it out
+    { contact: { daily: true }, table: tableOf([[ann, new Uint8Array(32)]]) },
+    { contact: {}, table: tableOf([[ann, new Uint8Array(32)]]) }, // a key that would make the shared secret all zeros
+  ];
+  for (const options of cases) {
+    const got = await send(ann, options);
+    assert.deepEqual(got.requests, ASKS, 'the same requests as any other');
+    assert.equal(got.packets[0].length, c.PACKET_SIZE);
+    assert.equal(c.open(ann.secretKey, got.packets[0]), null, 'nobody can open it');
+    assert.match(got.note, /wasn't sent/);
+    assert.equal(got.left, 'meet at noon');
+  }
+  const back = await send(ann, { contact: { daily: true }, table: tableOf([[ann, pub(today(), days)]]) });
+  assert.ok(c.open(ann.secretKey, back.packets[0]).daily);
+  const unlisted = await send(ann, { keys: [person().publicKey] });
+  assert.deepEqual(unlisted.requests, ASKS);
+  assert.match(unlisted.note, /isn't on the station's list/);
+});
+
+test('keys for another day are not used', async () => {
+  const ann = person();
+  for (const off of [-3, 2, 29]) {
+    const got = await send(ann, { table: tableOf([[ann, pub(today() + 30, startDays(today()))]], today() + off) });
+    assert.deepEqual(got.requests, ASKS.slice(0, 3));
+    assert.match(got.note, /another day, so nothing was sent/);
+  }
+});
+
+test('the longest freq fits a daily key, with room for a proof and a signature', async () => {
+  const ann = person(), days = startDays(today()), table = tableOf([[ann, pub(today(), days)]]);
+  const text = 'x'.repeat(DAILY_TEXT_MAX);
+  const got = await send(ann, { table, text });
+  assert.equal(openDaily(c.open(ann.secretKey, got.packets[0]).daily, days).text, text);
+  assert.match((await send(ann, { table, text: `${text}x` })).note, /too long/);
+  const both = lockTo(ann.publicKey, false, readDayTable(table), 'hi', () => new Uint8Array(16).fill(1), (to) => { assert.deepEqual(to, ann.publicKey); return new Uint8Array(33).fill(2); });
+  assert.ok(both.daily);
+  assert.equal(openDaily(c.open(ann.secretKey, both.packet).daily, days).text, 'hi');
+});
+
+test('locking takes as long whether or not there is a daily key', () => {
+  const ann = person(), days = startDays(today());
+  const table = (list) => readDayTable(tableOf(list));
+  const kinds = {
+    daily: [ann.publicKey, true, table([[ann, pub(today(), days)]])],
+    plain: [ann.publicKey, false, table([])],
+    hidden: [ann.publicKey, true, table([])],
+    broken: [ann.publicKey, true, table([[ann, new Uint8Array(32)]])],
+    unlisted: [null, false, table([])],
+  };
+  // A busy computer can spoil a round. A real difference shows in all of them.
+  const ratios = Array.from({ length: 3 }, () => {
+    const took = Object.fromEntries(Object.keys(kinds).map((k) => [k, []]));
+    for (let i = 0; i < 40; i++) {
+      for (const [name, args] of Object.entries(kinds)) {
+        const began = performance.now();
+        lockTo(...args, 'hello');
+        took[name].push(performance.now() - began);
+      }
+    }
+    const quick = (list) => list.slice(5).sort((a, b) => a - b)[8];
+    const all = Object.values(took).map(quick);
+    return Math.max(...all) / Math.min(...all);
+  });
+  assert.ok(Math.min(...ratios) < 1.12, ratios.map((x) => x.toFixed(2)).join(' '));
+});
+
+test('a refused freq is not sent again without the daily key, and every send saves the same way', async () => {
+  const ann = person(), days = startDays(today()), seed = c.newSeed();
+  const storage = new Map([['ns-vault', JSON.stringify(closeVault(lock, { seed: seedText(seed), inbox: [], erased: [], contacts: [{ name: 'Ann', sign: ann.sign }], days: packDays(startDays(today() - DAYS_KEPT)) }))]]);
+  const packets = [], saves = [];
+  let table = tableOf([[ann, pub(today(), days)]]), status = 503, vault = storage.get('ns-vault');
+  const page = await openPage(storage, ({ path, body }) => {
+    if (path === '/api/keys' && !body) return { body: ann.publicKey };
+    if (path === '/api/days' && !body) { vault = storage.get('ns-vault'); return { body: table }; }
+    if (path === '/api/send') { packets.push(body); saves.push(storage.get('ns-vault') !== vault); vault = storage.get('ns-vault'); return { status }; }
+    return path === '/api/broadcasts' ? { body: new Uint8Array(0) } : { status: 204 };
+  });
+  page.$('unlock-pass').value = PASS;
+  await page.$('unlock').submit();
+  await new Promise((r) => setTimeout(r, 150));
+  const go = async (to) => { page.$('to').value = to; page.$('text').value = 'the same words'; await page.$('send').submit(); };
+  await go(ann.sign);
+  assert.ok(c.open(ann.secretKey, packets[0]).daily);
+  assert.match(page.$('send-note').textContent, /crowded/);
+  table = tableOf([]);
+  status = 202;
+  await go(ann.sign);
+  assert.equal(c.open(ann.secretKey, packets[1]), null);
+  assert.match(page.$('send-note').textContent, /wasn't sent/);
+  await go(person().sign); // nobody we know, and not listed either
+  assert.deepEqual(saves, [true, true, true], 'saved before each one went, whoever it was for');
+  page.close();
 });
