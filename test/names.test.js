@@ -134,7 +134,8 @@ test('a transaction that cannot be read stops the reader there, and nothing is s
   assert.deepEqual(await readBurns(names, chain(txs), now), { read: 2, matched: 1 });
   assert.equal(unitsBurned(burnTx(12, { before: 30 })), 12);
   assert.equal(unitsBurned(burnTx(-12, { before: 30 })), 0, 'someone finishing the burn');
-  // More than one page of new transactions.
+  // More than one page of new transactions, with an order open that any of them could be paying for.
+  names.order(codeHash('open'), now);
   const many = Array.from({ length: 2300 }, (_, i) => ({ sig: `m${i}`, tx: burnTx(1, { at: now }) }));
   assert.equal((await readBurns(names, chain([...txs, ...many]), now)).read, 2300);
   names.close();
@@ -149,6 +150,25 @@ test('a burn made in time still counts if the reader was behind and a new amount
   assert.equal(names.burned({ units: first, at: now + HOUR, signature: 's' }), true);
   assert.equal(names.status('a', later).state, 'paid');
   names.close();
+});
+
+test('a new reader stops asking for history older than its oldest order, and goes on when a time is missing', async () => {
+  const now = Date.now();
+  const old = Array.from({ length: 2300 }, (_, i) => ({ sig: `old${i}`, tx: burnTx(9, { at: now - 48 * HOUR }) }));
+  const read = async (order, missing) => {
+    const names = createNames(':memory:');
+    names.setPrice(0.0000025, now);
+    const txs = [...old];
+    if (order) txs.push({ sig: 'paid', tx: burnTx(names.order('a', now).units, { at: now + HOUR }) });
+    const rpc = async (method, params) => { const got = await chain(txs)(method, params); return missing && Array.isArray(got) ? got.map((x) => ({ ...x, blockTime: null })) : got; };
+    const result = await readBurns(names, rpc, now + 2 * HOUR);
+    assert.equal(names.cursor(), txs.at(-1).sig);
+    names.close();
+    return result;
+  };
+  assert.deepEqual(await read(false), { read: 1000, matched: 0 }, 'no orders at all');
+  assert.deepEqual(await read(true), { read: 1000, matched: 1 });
+  assert.deepEqual(await read(true, true), { read: 2301, matched: 1 });
 });
 
 test('burns from before any open order are passed over without reading each one, and a late reader still counts what was paid', async () => {

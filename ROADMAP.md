@@ -11,7 +11,7 @@ A broadcast station gets busier with every listener, because everyone downloads 
 ## Later
 
 - **Firefox.** The extension is only tested in Chrome.
-- **Phones.** Proper testing on real iPhones and Android phones.
+- **Phones.** Tested on an iPhone. Android phones are next.
 - **New locks and exercises**, added in batches.
 
 ## What won't change

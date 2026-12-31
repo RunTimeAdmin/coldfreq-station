@@ -591,6 +591,15 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
   return server;
 }
 
+// Lets replies that are on their way finish before stopping, but not for long: Docker gives up on us after ten seconds.
+export function closeOnSignal(server, done) {
+  const stop = () => {
+    server.close(() => { done(); process.exit(0); });
+    setTimeout(() => process.exit(0), 5000);
+  };
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, stop);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   mkdirSync(new URL('./data/', import.meta.url), { recursive: true });
   // Vanity names are off unless NAMES=on. They need a list of words to refuse, or the first bad name is up before anyone sees it.
@@ -622,5 +631,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const about = readStation(process.env, [...hosts][LOCAL.length] ?? '');
   if (HOSTNAMES && !isOurs(hosts) && !(about.owner && about.contact)) console.warn("Set STATION_OWNER and STATION_CONTACT, or visitors can't tell who runs this station.");
   // Without a public name this is somebody's own PC, so show every lock for checking.
-  createServer(station, { proxies: parseProxies(PROXIES), hosts, puzzles, exercises, powBits, share, names, pages: isOurs(hosts) ? undefined : theirPages(about), review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
+  const server = createServer(station, { proxies: parseProxies(PROXIES), hosts, puzzles, exercises, powBits, share, names, pages: isOurs(hosts) ? undefined : theirPages(about), review: !HOSTNAMES }).listen(port, LISTEN, () => console.log(`On air at http://localhost:${port}`));
+  closeOnSignal(server, () => { station.close(); names?.close(); });
 }

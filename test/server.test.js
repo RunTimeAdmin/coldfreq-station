@@ -306,6 +306,24 @@ test('a class of 30 behind one address can all sign up and send', async (t) => {
   }
 });
 
+test('told to stop, the server finishes the reply it is sending and then closes everything', async () => {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import http from 'node:http';
+    import { closeOnSignal } from ${JSON.stringify(new URL('../server.js', import.meta.url).href)};
+    const server = http.createServer((req, res) => { process.emit('SIGTERM'); setTimeout(() => res.end('all of it'), 300); });
+    closeOnSignal(server, () => console.log('closed'));
+    server.listen(0, '127.0.0.1', () => console.log(server.address().port));`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let said = '';
+  child.stdout.on('data', (d) => { said += d; });
+  const exit = once(child, 'exit');
+  await once(child.stdout, 'data');
+  const started = Date.now();
+  assert.equal(await (await fetch(`http://127.0.0.1:${said.trim()}`)).text(), 'all of it');
+  assert.deepEqual(await exit, [0, null]);
+  assert.match(said, /closed/);
+  assert.ok(Date.now() - started < 4000, 'without waiting for the cutoff');
+});
+
 test('another program writing to the database only delays a broadcast or a new key', async () => {
   const path = join(mkdtempSync(join(tmpdir(), 'station-')), 'station.db');
   const s = createStation(path, () => false, 1);

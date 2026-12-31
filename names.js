@@ -37,6 +37,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;`);
   const q = Object.fromEntries(Object.entries({
     all: 'SELECT name, sign FROM names ORDER BY name',
+    has: 'SELECT 1 FROM names WHERE sign = ?',
     add: 'INSERT INTO names VALUES (?, ?)',
     remove: 'DELETE FROM names WHERE name = ?',
     retire: 'INSERT OR IGNORE INTO retired VALUES (?)',
@@ -81,7 +82,7 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     close: () => db.close(),
     problem,
     all: () => q.all.all(),
-    has: (sign) => q.all.all().some((r) => r.sign === sign),
+    has: (sign) => !!q.has.get(sign),
     // Whole tokens for a name at the last price, or null when there's no price to trust.
     tokens(now) {
       const usd = price(now);
