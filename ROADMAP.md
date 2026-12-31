@@ -10,7 +10,7 @@ A broadcast station gets busier with every listener, because everyone downloads 
 
 ## Later
 
-- **Firefox.** The extension is only tested in Chrome.
+- **Firefox.** The extension works in Firefox. Next is getting it into Mozilla's add-on store.
 - **Phones.** Tested on an iPhone. Android phones are next.
 - **New locks and exercises**, added in batches.
 

@@ -3,7 +3,8 @@
 // Somebody else's station also reads STATION_NAME, STATION_OWNER and STATION_CONTACT, as server.js does.
 // With --store it makes a zip for the Chrome Web Store in dist/ instead, for coldfreq.com unless STATION says otherwise.
 // With --firefox it makes the Firefox version and its zip, also for coldfreq.com.
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { isOurs, readStation, theirPage } from '../pages.js';
@@ -51,7 +52,7 @@ swap(page.match(/<div id="name-pay" hidden>.*?<\/div>(?=\s*<p id="name-paid")/s)
             <p>The extension doesn't sell names. You can get one for this call sign on the website:</p>
             <ol>
               <li>Press <b>Show recovery key</b> above and save the key.</li>
-              <li>Open a private${firefox ? '' : ' (Incognito)'} window and go to ${station.host}. The extension is normally off there, so you get the website.</li>
+              <li>Open a private${firefox ? '' : ' (Incognito)'} window and go to ${station.host}. ${firefox ? "The extension doesn't run" : 'The extension is normally off'} there, so you get the website.</li>
               <li>Under <b>I already have one</b>, restore your call sign with that key, then press <b>NAMES</b>.</li>
             </ol>
             <p class="hint">Once your burn is in, you can claim the name there or here.</p>
@@ -78,7 +79,9 @@ writeFileSync(out('manifest.json'), JSON.stringify({
   action: { default_title: 'Open ColdFreq', default_icon: icons, ...(firefox && { default_area: 'navbar' }) },
   ...(firefox ? {
     // The ID is how Firefox matches updates to this extension, so it can't change once it's published.
-    browser_specific_settings: { gecko: { id: `coldfreq@${station.hostname}`, strict_min_version: '140.0' } },
+    // The data is what Firefox lists when somebody installs it: locked messages, and call signs with the names people pick.
+    browser_specific_settings: { gecko: { id: `coldfreq@${station.hostname}`, strict_min_version: '140.0', data_collection_permissions: { required: ['personalCommunications', 'personallyIdentifyingInfo'] } } },
+    incognito: 'not_allowed', // Mozilla doesn't let extensions save anything from a private window
     background: { scripts: ['background.js'] },
     permissions: ['webRequest', 'webRequestBlocking', 'alarms', 'storage', 'notifications'],
     host_permissions: [`*://${station.hostname}/*`], // Firefox ignores one with a port
@@ -95,6 +98,12 @@ writeFileSync(out('manifest.json'), JSON.stringify({
     extension_pages: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' ${station.origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   },
 }, null, 2));
+// Git on Windows ends lines its own way. Make them all the same, so a build from the same source matches on any computer.
+for (const f of readdirSync(out(''), { recursive: true, withFileTypes: true })) {
+  if (!f.isFile() || !/\.(js|css|html|svg|json|txt)$/.test(f.name)) continue;
+  const path = join(f.parentPath, f.name);
+  writeFileSync(path, readFileSync(path, 'utf8').replaceAll('\r\n', '\n'));
+}
 const zip = `dist/coldfreq-${firefox ? 'firefox-' : ''}${version}.zip`;
 if (store || firefox) writeFileSync(at(zip), zipFolder(fileURLToPath(out(''))));
 console.log(`Extension ${version} for ${station.origin} is in ${store || firefox ? zip : folder}`);
