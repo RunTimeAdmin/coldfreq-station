@@ -15,7 +15,7 @@ FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968d
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/public ./public
-COPY package.json server.js limits.js names.js burns.js finish-burns.js ./
+COPY package.json server.js pages.js limits.js names.js burns.js finish-burns.js ./
 COPY src ./src
 COPY --from=games puzzles.json exercises.json ./puzzles/
 COPY deploy/keys.js deploy/roster.js deploy/names.js ./deploy/

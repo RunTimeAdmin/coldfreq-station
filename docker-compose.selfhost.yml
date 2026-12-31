@@ -27,6 +27,11 @@ services:
       HOSTNAMES: "${HOSTNAMES:-}"
       PROXIES: "${PROXIES:-}"
       POW_BITS: "${POW_BITS:-15}"
+      SHARED_VISITORS: "${SHARED_VISITORS:-1}" # how many people use it from one internet address, like a classroom
+      # Shown on the page. Put yours in .env, see SELF-HOSTING.md.
+      STATION_NAME: "${STATION_NAME:-}"
+      STATION_OWNER: "${STATION_OWNER:-}"
+      STATION_CONTACT: "${STATION_CONTACT:-}"
     volumes:
       - coldfreq_data:/app/data
       - ./puzzles/puzzles.json:/app/puzzles/puzzles.json:ro

@@ -89,6 +89,7 @@ p { margin: 0 0 .9rem; max-width: 60ch; }
   gap: .75rem;
 }
 
+.station-name { min-width: 5.5rem; line-height: 1.2; overflow-wrap: anywhere; } /* somebody else's station, so any length */
 .brand strong {
   font-family: Display, Impact, sans-serif;
   font-weight: 400;
