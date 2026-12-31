@@ -328,6 +328,7 @@
         <form id="unlock">
           <p>Your call sign is locked. New messages will open once you unlock it.</p>
           <p id="away-locked" class="hint" hidden>Alerts are still on, so your key is in the browser's memory. <button id="away-stop" type="button">Stop and forget the key</button></p>
+          <button id="unlock-passkey" class="primary" type="button" hidden>Unlock with Face ID or fingerprint</button>
           <label for="unlock-pass">Passphrase</label>
           <input id="unlock-pass" type="password" autocomplete="current-password" required>
           <button id="unlock-button" class="primary" type="submit">Unlock</button>
@@ -348,7 +349,7 @@
       <form id="choose" hidden>
         <p id="upgrade" hidden>Your key was saved here without protection. Set a passphrase to lock it.</p>
         <p id="keep-why" hidden><strong>This call sign isn't saved yet.</strong> You can use it now, but if this tab closes or reloads, it's gone, along with any messages. Set a passphrase to keep it.</p>
-        <p>The passphrase locks your key, contacts and messages in this browser, and you'll type it each time you open the page.</p>
+        <p>The passphrase locks your key, contacts and messages in this browser, and you'll use it to open them again.</p>
         <label for="pass">Passphrase, 12 characters or more. Four random words work well.</label>
         <div class="with-button">
           <input id="pass" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required>
@@ -369,6 +370,7 @@
           <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
           <button id="save-backup" type="button">Save backup file</button>
           <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
+          <button id="passkey" type="button" aria-expanded="false" aria-controls="passkey-box" hidden>Use Face ID or fingerprint</button>
           <button id="burn" class="danger" type="button">Delete</button>
         </div>
         <div id="qr-box" hidden>
@@ -379,6 +381,14 @@
         <div id="backup-box" hidden>
           <p id="backup-key" class="mono key"></p>
           <p class="hint">Anyone with this key can read your messages. If you lose it, nobody can get it back.</p>
+        </div>
+        <div id="passkey-box" hidden>
+          <p>Unlock with your face or fingerprint on this device. Your passphrase still works. Keep it, and keep your recovery key: if the device loses this, they're the only way back in.</p>
+          <ul class="hint">
+            <li>Anyone whose face or finger is set up on this device can open your call sign, and usually anyone who knows its PIN or password. They could read your freqs and copy your recovery key.</li>
+            <li>A ColdFreq entry shows up in your device's passwords and may sync to your other devices. It can't open anything without what's saved in this browser.</li>
+          </ul>
+          <button id="passkey-button" class="primary" type="button">Turn it on</button>
         </div>
         <form id="change" hidden>
           <label for="old-pass">Current passphrase</label>
@@ -541,7 +551,7 @@
       <div><dt>You have to trust this site</dt><dd>Your browser runs whatever code the site sends. If someone took over the site, or its owner turned on you, altered code could copy your passphrase, key, contacts and messages.</dd></div>
       <div><dt>The sender is only partly hidden</dt><dd>Listeners can't tell which broadcast is a message, though a very busy station gives hints. The station can see that your internet address sent something.</dd></div>
       <div><dt>Proof of who wrote it is optional</dt><dd>If you and a contact both save the same code word, their messages are marked as proven. Without one, a message could be from anyone, whatever it says.</dd></div>
-      <div><dt>The passphrase guards this browser</dt><dd>It protects your key, contacts and saved messages if someone copies them from your device. It can't help against altered code or a device that's already infected.</dd></div>
+      <div><dt>The passphrase guards this browser</dt><dd>It protects your key, contacts and saved messages if someone copies them from your device. If you turn on Face ID or fingerprint, that can open them too. It can't help against altered code or a device that's already infected.</dd></div>
       <div><dt>The voice is a fingerprint</dt><dd>It reads 25 digits that identify the broadcast. The locked message itself travels as data, since reading it aloud would take about an hour.</dd></div>
       <div><dt>This is a prototype</dt><dd>Nobody outside the project has checked the security. Don't use it for anything that could hurt you if it leaked.</dd></div>
     </dl>

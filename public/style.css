@@ -1209,6 +1209,8 @@ textarea { resize: vertical; display: block; }
 #code-help { margin: .25rem 0 .75rem; font-size: .9rem; color: var(--soft); }
 
 #choose { margin-bottom: 1.4rem; }
+#unlock-passkey { display: block; margin-bottom: 1.1rem; }
+#passkey-box { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--bezel); }
 #sign-box + #choose:not([hidden]) { margin-top: 1.15rem; }
 #change, #restore-file { margin-top: 1.15rem; padding-top: 1rem; border-top: 1px solid var(--bezel); }
 #unlock input, #change input, #restore-file input { margin-bottom: .9rem; }
