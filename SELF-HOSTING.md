@@ -2,17 +2,42 @@
 
 Run your own station for a club, CTF team, class or Discord group, with your own daily locks and weekly exercises. Nobody outside the project has reviewed the security.
 
-## 1. Quick Start (Docker)
+## 1. Quick start
+
+### On your own PC
 
 ```bash
-# On this PC only (shows every daily lock, with Back and Next). Other devices need the public setup, with HTTPS:
 docker compose -f docker-compose.selfhost.yml up -d --build
-
-# Public, behind a reverse proxy on the same machine (Caddy, Nginx, Traefik):
-HOSTNAMES=coldfreq.example.com PROXIES=10.77.78.1 docker compose -f docker-compose.selfhost.yml up -d --build
 ```
 
-`10.77.78.1` is how your proxy looks from inside the container, so don't change it to `127.0.0.1`. With the wrong address every visitor shares one set of limits. The proxy has to add the visitor's address to `X-Forwarded-For`.
+Open `http://localhost:5195`. It shows every daily lock, with Back and Next. Other devices can't use this one, because browsers only allow the encryption over HTTPS or on the same PC.
+
+### For other people, with HTTPS
+
+You need a Linux server with [Docker](https://docs.docker.com/engine/install/), and a web address whose DNS record points to it. Ports 80 and 443 have to be open, and nothing else on the server can be using them.
+
+```bash
+git clone https://github.com/RunTimeAdmin/coldfreq-station
+cd coldfreq-station
+./setup.sh
+```
+
+It asks five things: the web address, the station's name, who runs it, how many people share one connection, and whether visitors need a password. Then it starts the station and gets the HTTPS certificate. Run it again to change an answer. It keeps your data.
+
+- **The password** keeps strangers off the page. Everyone uses the same one, with the name `guest`, and it's in `station/password` if you forget it. It isn't part of the encryption, and the browser extension can't get past it. To change it, delete that file, run `./setup.sh` again and answer yes.
+- **Updates:** `git pull`, then `docker compose up -d --build`.
+- **Switching off:** `docker compose stop`, and `docker compose start` to bring it back.
+- **Erasing it:** `docker compose down -v` deletes the messages, the call sign list and the roster for good. Delete the `station` folder too.
+
+### Behind a web server you already have
+
+```bash
+HOSTNAMES=station.example.com PROXIES=10.77.78.1 docker compose -f docker-compose.selfhost.yml up -d --build
+```
+
+Point Caddy, Nginx or Traefik at `127.0.0.1:5195`. `10.77.78.1` is how your proxy looks from inside the container, so don't change it to `127.0.0.1`. With the wrong address every visitor shares one set of limits. The proxy has to add the visitor's address to `X-Forwarded-For`.
+
+The commands further down are for a station made with `setup.sh`. For the other two, put `-f docker-compose.selfhost.yml` after `docker compose`.
 
 The `./puzzles` directory is mounted read-only into the container, so you can edit daily locks or weekly exercises and restart the container without rebuilding the image.
 
@@ -44,7 +69,7 @@ node tools/puzzles.mjs approve 1 2 3 4 5
 node tools/puzzles.mjs start 2027-02-01
 ```
 
-Restart the station after steps 3 and 4, since it reads the file when it starts. With Docker, that's `docker compose -f docker-compose.selfhost.yml restart`. Weekend locks come out harder if the start date is set before `make`, so run `start` first if you want that. To change one note later, edit its line, run `node tools/puzzles.mjs redo 3` with its number, then approve it again.
+Restart the station after steps 3 and 4, since it reads the file when it starts. With Docker, that's `docker compose restart`. Weekend locks come out harder if the start date is set before `make`, so run `start` first if you want that. To change one note later, edit its line, run `node tools/puzzles.mjs redo 3` with its number, then approve it again.
 
 Without `HOSTNAMES` set, all locks appear with `Back` and `Next` controls for previewing. With `HOSTNAMES` set, only the approved lock for the current UTC day is served.
 
@@ -64,47 +89,33 @@ One airs a week, counted from the start date you gave the locks.
 
 ### Your station's name and yours
 
-Your station doesn't show coldfreq.com's token, contact address or policies. It has one **About this station** page that says who runs it, what it keeps and what it can see. Tell it who you are in a file called `.env` next to `docker-compose.selfhost.yml`:
-
-```
-HOSTNAMES=station.example.com
-PROXIES=10.77.78.1
-STATION_NAME=Room 12
-STATION_OWNER=Ms. Rivera, network security class
-STATION_CONTACT=rivera@example.com
-```
-
-Then run `docker compose -f docker-compose.selfhost.yml up -d --build`. The contact can be an email address, an https link or plain words, and everyone who visits can see it.
+Your station doesn't show coldfreq.com's token, contact address or policies. It has one **About this station** page that says who runs it, what it keeps and what it can see. `setup.sh` asks for your name and contact. Without it, set `STATION_NAME`, `STATION_OWNER` and `STATION_CONTACT` (see [Settings](#7-settings)). The contact can be an email address, an https link or plain words, and everyone who visits can see it.
 
 The page covers what the software does. If you keep backups or logs, or your school, club or country needs a privacy policy, add that to `public/about.html`. ColdFreq isn't meant for anyone under 16, and you can't read or moderate what people send.
 
 ### A class or a meetup
 
-People in one room usually share one internet address, and the station limits each address to 5 new call signs and 10 messages every 10 minutes. Set `SHARED_VISITORS` to about the number of people, up to 100, or most of a class can't sign up:
+People in one room usually share one internet address, and the station limits each address to 5 new call signs and 10 messages every 10 minutes. Tell `setup.sh` how many people that is, or set `SHARED_VISITORS`, or most of a class can't sign up. 100 is the most.
 
-```
-SHARED_VISITORS=30
-```
-
-That makes every limit 30 times as high for every address, so one person could crowd out the rest. If the station stays up after the class, set it back to 1.
+A setting of 30 makes every limit 30 times as high for every address, so one person could crowd out the rest. If the station stays up after the class, set it back to 1.
 
 ### Back up the call sign list
 
 The list of public keys is the main thing worth keeping. Broadcasts are gone within a day. Daily keys aren't in the copy, so after a restore, contacts who had one can't be written to until they next unlock.
 
 ```bash
-docker compose -f docker-compose.selfhost.yml exec -T coldfreq node deploy/keys.js save > keys.bin
+docker compose exec -T coldfreq node deploy/keys.js save > keys.bin
 ```
 
 Put it back with the station stopped. `restore` adds the saved keys to whatever is there:
 
 ```bash
-docker compose -f docker-compose.selfhost.yml stop
-docker compose -f docker-compose.selfhost.yml run --rm -T coldfreq node deploy/keys.js restore < keys.bin
-docker compose -f docker-compose.selfhost.yml start
+docker compose stop
+docker compose run --rm -T coldfreq node deploy/keys.js restore < keys.bin
+docker compose start
 ```
 
-A stopped station can't erase old messages. If yours will be off for more than a day, save the keys and run `docker compose -f docker-compose.selfhost.yml down -v`, which deletes the database.
+A stopped station can't erase old messages. If yours will be off for more than a day, save the keys and run `docker compose down -v`, which deletes the database. Your next certificate then starts from nothing, and there's a limit on how many you can get in a week.
 
 ### If you change the code
 

@@ -7,3 +7,4 @@ public/worker.js
 .env.*
 *.pem
 *.key
+/station/
