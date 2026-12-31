@@ -967,6 +967,11 @@ async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); note('sign-note', done); }
   catch { note('sign-note', `Couldn't copy. Select this and copy it by hand: ${text}`); }
 }
+// The extension leaves the token out.
+if ($('token-copy')) $('token-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('token-address').textContent); note('token-note', 'Token address copied.'); }
+  catch { note('token-note', "Couldn't copy. Select the address and copy it by hand."); }
+};
 $('copy').onclick = () => copy(me.sign, 'Call sign copied.');
 $('invite').onclick = () => copy(c.inviteLink(STATION || location.origin, me.sign, me.publicKey), "Invite link copied. Whoever opens it gets this page with your call sign filled in. It's long because it holds your public key, so it works even if the station's list drops you.");
 // Uses their name if they have one. A name comes with its key, so that link works even if the station's list drops them.

@@ -1244,6 +1244,9 @@ main.direct .desk { display: block; max-width: 40rem; margin-inline: auto; }
 details form { display: grid; gap: .55rem; justify-items: start; padding-top: .5rem; }
 
 /* ---- Transmission Log ---- */
+.token { padding-bottom: 4.5rem; }
+.token p { max-width: 44rem; }
+.token a { color: var(--amber-hot); text-underline-offset: .2em; }
 .log { padding: 3rem 0 1rem; }
 .log ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--bezel); }
 .log li {
