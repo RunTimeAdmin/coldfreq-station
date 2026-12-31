@@ -13,6 +13,15 @@ const CLOCKS = 5 * 60_000; // how far the chain's clock and ours can differ
 const ORDERS_KEPT = 2 * ORDER_HOURS * HOUR;
 const RESERVED = ['COLDFREQ', 'COLDFREAK', 'STATION', 'ADMIN', 'OPERATOR', 'SUPPORT', 'OFFICIAL', 'SECURITY', 'MODERATOR', 'RUNTIMEADMIN', 'SYSTEM', 'HELPDESK', 'ANONYMOUS', 'UNKNOWN', 'NOBODY', 'EVERYONE', 'YOURSELF', 'VERIFIED'];
 
+// Whether a and b differ by one letter added, missing or changed, or by two neighbors swapped.
+function oneSlip(a, b) {
+  let start = 0, end = 0;
+  while (start < a.length && a[start] === b[start]) start++;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  const x = a.slice(start, a.length - end), y = b.slice(start, b.length - end);
+  return (x.length < 2 && y.length < 2) || (x.length === 2 && y === x[1] + x[0]);
+}
+
 // One word per line. "word" blocks every name with it inside, "=word" only that name. # starts a comment.
 export function parseBlocklist(text) {
   const words = text.split(/\r?\n/).map((s) => s.replace(/#.*/, '').trim().toUpperCase()).filter(Boolean);
@@ -20,8 +29,12 @@ export function parseBlocklist(text) {
   if (bad) throw new Error(`the name blocklist has a line that isn't a word: ${bad}`);
   const whole = new Set(), inside = [];
   for (const w of words) w[0] === '=' ? whole.add(skeleton(w.slice(1))) : inside.push(skeleton(w));
-  for (const w of RESERVED) inside.push(skeleton(w));
-  return (name) => whole.has(skeleton(name)) || inside.some((w) => skeleton(name).includes(w));
+  const reserved = RESERVED.map(skeleton); // a near miss of these could pass for the station or for us
+  inside.push(...reserved);
+  return (name) => {
+    const look = skeleton(name);
+    return whole.has(look) || inside.some((w) => look.includes(w)) || reserved.some((w) => oneSlip(look, w));
+  };
 }
 export const readBlocklist = (path) => parseBlocklist(readFileSync(path, 'utf8'));
 

@@ -79,7 +79,7 @@ Every page downloads the whole table on a ten-minute timer, so the station can't
 
 **The supply.** `burns.js` also reads the total supply from Solana every ten minutes, and the station writes it into the token page with the time it was read.
 
-Names are off unless `NAMES=on`. They also need `burns.js` running with the same `data` folder, and a list of words to refuse in `data/names-blocked.txt`. `deploy/names.js` lists, removes, saves and restores names. The token and prices are ColdFreq's own, so another station has to change them in `burns.js` and the page.
+Names are off unless `NAMES=on`. They also need `burns.js` running with the same `data` folder, and a list of words to refuse in `data/names-blocked.txt`. A few words such as COLDFREQ and ADMIN are always refused, and so is any name one letter away from them. `deploy/names.js` lists, removes, saves and restores names. The token and prices are ColdFreq's own, so another station has to change them in `burns.js` and the page.
 
 ## The two-person rule
 
