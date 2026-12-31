@@ -8,6 +8,7 @@ import { NAMES_MAX, NAME_USD, ORDER_HOURS, skeleton } from './src/names.js';
 const HOUR = 3600_000;
 const ORDERS_MAX = 50_000; // orders are free to make, so this is high enough that a few dozen networks can't use them all up
 const PRICE_AGE = 10 * 60_000; // an older price isn't used
+const READ_AGE = 10 * 60_000; // no new names if the burns haven't been read for longer than this, or people would pay and see nothing happen
 const CLOCKS = 5 * 60_000; // how far the chain's clock and ours can differ
 const ORDERS_KEPT = 2 * ORDER_HOURS * HOUR;
 const RESERVED = ['COLDFREQ', 'COLDFREAK', 'STATION', 'ADMIN', 'OPERATOR', 'SUPPORT', 'OFFICIAL', 'SECURITY', 'MODERATOR', 'RUNTIMEADMIN', 'SYSTEM', 'HELPDESK', 'ANONYMOUS', 'UNKNOWN', 'NOBODY', 'EVERYONE', 'YOURSELF', 'VERIFIED'];
@@ -78,14 +79,16 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     return usd > 0 && Math.abs(now - at) < PRICE_AGE ? usd : null;
   };
 
+  const caughtUp = (now) => Math.abs(now - Number(q.get.get('read')?.v ?? 0)) < READ_AGE;
+
   return {
     close: () => db.close(),
     problem,
     all: () => q.all.all(),
     has: (sign) => !!q.has.get(sign),
-    // Whole tokens for a name at the last price, or null when there's no price to trust.
+    // Whole tokens for a name at the last price, or null when there's no price to trust or the burn reader is behind.
     tokens(now) {
-      const usd = price(now);
+      const usd = caughtUp(now) && price(now);
       return usd ? Math.ceil(NAME_USD / usd) : null;
     },
     status(code, now) {
@@ -123,6 +126,8 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
     earliest: () => (q.oldest.get().at ?? Infinity) - CLOCKS,
     // usd is null when there's no price to trust.
     setPrice: (usd, now) => { q.set.run('price', JSON.stringify({ usd, at: now })); },
+    // When the burn reader last got through everything.
+    setRead: (now) => { q.set.run('read', String(now)); },
     // How much of the token is left, for the token page. In millionths, like every amount here.
     supply: () => JSON.parse(q.get.get('supply')?.v ?? 'null'),
     setSupply: (units, now) => { q.set.run('supply', JSON.stringify({ units, at: now })); },

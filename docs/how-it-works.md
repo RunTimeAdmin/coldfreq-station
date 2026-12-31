@@ -73,7 +73,7 @@ Every page downloads the whole table on a ten-minute timer, so the station can't
 
 **Signing a message.** The X25519 halves of two X-Wing keys give both people the same secret. The sender puts their call sign, the slot and an HMAC in the packet's padding, 33 bytes in all. Only the person it's for can see or check it, and they can't prove it to anyone else, because they could have made it. It's good for 12 hours, like a code-word proof. It isn't post-quantum, and someone who steals your key can fake messages to you from anyone. A code word covers both.
 
-**The price** comes from two public sources that have to agree within 10%. The station uses the middle of the last hour, and sells nothing if the latest price is more than 30% away from it or older than ten minutes.
+**The price** comes from two public sources that have to agree within 10%. The station uses the middle of the last hour, and sells nothing if the latest price is more than 30% away from it or older than ten minutes. It also stops selling when the burns haven't been read for ten minutes, so nobody pays while payments aren't being counted.
 
 **Finishing the burn.** Tokens in the incinerator can't come back out, but they count in the supply until someone has the token program burn them, which it lets anyone do. `finish-burns.js` looks every ten minutes and does it. It makes its own wallet to pay the network fee. That wallet needs a little SOL and never holds COLDFREQ. The key is in `data/fee-wallet`, or wherever `BURN_KEY` says.
 
