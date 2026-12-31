@@ -23,8 +23,9 @@ const CROWDED = 100; // waiting messages. Past this, SEND_CROWDED keeps places f
 const PACKED = 250; // Past this, SEND_PACKED does the same for people who haven't sent today.
 // Senders download the whole call sign list, so the station never learns who they want. It comes in blocks, and a page that's
 // still open only gets the ones that changed. A full list is 24 MB. The page accepts up to KEY_BLOCKS_MAX blocks.
+// Extensions up to 0.1.8 only take 40, so they stop working past 10,000 keys.
 const KEYS_MAX = 20_000;
-const KEY_BLOCK = 1250;
+const KEY_BLOCK = 250;
 const SIGN_UP_WAIT = 50; // milliseconds. New call signs that arrive within this time are saved together, and so are daily keys.
 // [messages waiting, minutes]. What the page warns people about before they send. About ten a minute air then, in random order.
 // Only these rough steps, and only every WAIT_EVERY slots. An exact or live count would show how many packets in each slot were real.
