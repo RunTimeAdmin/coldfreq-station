@@ -75,7 +75,7 @@ Every page downloads the whole table on a ten-minute timer, so the station can't
 
 **The price** comes from two public sources that have to agree within 10%. The station uses the middle of the last hour, and sells nothing if the latest price is more than 30% away from it or older than ten minutes.
 
-**Finishing the burn.** Tokens in the incinerator can't come back out, but they count in the supply until someone has the token program burn them, which it lets anyone do. `finish-burns.js` does it every six hours. It makes its own wallet to pay the network fee. That wallet needs a little SOL and never holds COLDFREQ. The key is in `data/fee-wallet`, or wherever `BURN_KEY` says.
+**Finishing the burn.** Tokens in the incinerator can't come back out, but they count in the supply until someone has the token program burn them, which it lets anyone do. `finish-burns.js` looks every ten minutes and does it. It makes its own wallet to pay the network fee. That wallet needs a little SOL and never holds COLDFREQ. The key is in `data/fee-wallet`, or wherever `BURN_KEY` says.
 
 Names are off unless `NAMES=on`. They also need `burns.js` running with the same `data` folder, and a list of words to refuse in `data/names-blocked.txt`. `deploy/names.js` lists, removes, saves and restores names. The token and prices are ColdFreq's own, so another station has to change them in `burns.js` and the page.
 

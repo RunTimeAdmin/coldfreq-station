@@ -2,7 +2,7 @@
 // the token program to burn them. It lets anyone do that. Whoever does pays Solana's fee, a few thousandths of a cent.
 // The wallet that pays the fee is made here and only ever needs a little SOL. It never holds COLDFREQ, and this program can't send
 // anything anywhere: the one thing it signs is a burn of what's already in the incinerator.
-//   node finish-burns.js          makes the wallet if there isn't one, then burns a few times a day
+//   node finish-burns.js          makes the wallet if there isn't one, then looks every ten minutes
 //   node finish-burns.js once     one look, then stops
 import { linkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,7 @@ import { BURN_ACCOUNT, MINT, solana } from './burns.js';
 
 const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const DECIMALS = 6;
-const EVERY = 6 * 3600_000;
-const RETRY = 10 * 60_000; // while there's no SOL, or Solana didn't take it
+const EVERY = 10 * 60_000;
 const FEE = 5000; // lamports, for one signature
 const KEEP = 890_880; // Solana won't let a wallet that pays fees drop below this
 const NO_ACCOUNT = -32602;
@@ -107,6 +106,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     } catch (err) { console.error('burns not finished:', err.message); }
     said = state;
     if (process.argv[2] === 'once') break;
-    await new Promise((r) => setTimeout(r, state === 'burned' || state === 'nothing' ? EVERY : RETRY));
+    await new Promise((r) => setTimeout(r, EVERY));
   }
 }
