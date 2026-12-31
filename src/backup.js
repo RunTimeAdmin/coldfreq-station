@@ -8,7 +8,8 @@ import { closeVault, openVault } from './vault.js';
 export const BACKUP_MAX = 20e6; // bytes. Browsers keep about 5 MB for a site, so a real one is far smaller.
 const FORMAT = 'coldfreq-backup-1';
 
-export const makeBackup = (lock, data) => JSON.stringify({ format: FORMAT, ...closeVault(lock, data) });
+// The daily keys stay out, see packDays() in day-keys.js.
+export const makeBackup = (lock, data) => JSON.stringify({ format: FORMAT, ...closeVault(lock, { ...data, days: undefined }) });
 
 // Returns { lock, data }, 'not a backup' for some other file, or null if the passphrase is wrong or the file is damaged.
 export async function openBackup(pass, text) {
@@ -29,8 +30,8 @@ function clean(data) {
   const names = new Set(), signs = new Set();
   return {
     seed: data.seed,
-    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, words, from, by, nick }) => ({
-      slot, id, text, ...(words === true && { words }), ...(isText(from) && { from }),
+    inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, words, locked, from, by, nick }) => ({
+      slot, id, text, ...(words === true && { words }), ...(locked === true && { locked }), ...(isText(from) && { from }),
       ...(isText(by) && normalizeCallSign(by) === by && { by, ...(isText(nick) && cleanName(nick) === nick && { nick }) }),
     })),
     erased: data.erased.filter(isMessage).map(({ slot, id }) => ({ slot, id })),

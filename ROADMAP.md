@@ -2,6 +2,14 @@
 
 What's being worked on for ColdFreq, in rough order. There are no dates, and the order can change.
 
+## Now: daily keys
+
+Today one permanent key opens every freq ever sent to a call sign, so a stolen key opens the old ones too. A new key for each day fixes that, because your browser deletes it a couple of days later. It comes in three steps:
+
+1. The page and the extension learn to open freqs locked this way.
+2. Browsers make the keys, and the station lists them.
+3. Senders use them.
+
 ## Next: room for a crowd
 
 A broadcast station gets busier with every listener, because everyone downloads everything.

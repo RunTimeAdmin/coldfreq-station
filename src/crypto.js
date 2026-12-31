@@ -3,6 +3,8 @@
 // The top bit of the length means the last PROOF_SIZE bytes of padding hold a proof from codeword.js.
 // The SIGNER_SIZE bytes before that can hold one from signer.js. They're zeros otherwise. There's no flag for it, because
 // pages from before it would take one for a damaged packet. They ignore the padding, and show the message without the sender.
+// A length of DAILY means the text is locked again with a key for one day, see day-keys.js: [DAILY u16][day u8][box].
+// No ordinary length can be that number, so pages from before daily keys take one for a damaged packet.
 // X-Wing (ML-KEM-768 + X25519) makes a fresh secret per packet, so the nonce can be fixed.
 import { ml_kem768_x25519 as kem } from '@noble/post-quantum/hybrid.js';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
@@ -14,10 +16,11 @@ export const SIGNER_SIZE = 33;
 export const PUBLIC_KEY_SIZE = 1216;
 export const SEED_SIZE = 32;
 export const SLOT_SECONDS = 30;
-const KEM_SIZE = 1120;
+export const KEM_SIZE = 1120;
 export const PACKET_SIZE = KEM_SIZE + TEXT_MAX + 2 + 16;
 const HAS_PROOF = 0x8000;
-const NONCE = new Uint8Array(12);
+export const DAILY = 0xffff;
+export const NONCE = new Uint8Array(12);
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32: no I, L, O or U
 
 export const newSeed = () => crypto.getRandomValues(new Uint8Array(SEED_SIZE));
@@ -76,14 +79,19 @@ export function toBase32(bytes, chars) {
 export const textSize = (text) => new TextEncoder().encode(text).length;
 
 // makeProof and makeSigner, if given, get the encoded text and return PROOF_SIZE and SIGNER_SIZE bytes.
-export function seal(publicKey, text, makeProof, makeSigner) {
+export function packBody(max, text, makeProof, makeSigner) {
   const body = new TextEncoder().encode(text);
-  if (body.length > TEXT_MAX - (makeProof ? PROOF_SIZE : 0) - (makeSigner ? SIGNER_SIZE : 0)) throw new Error('Message is too long');
-  const plain = new Uint8Array(TEXT_MAX + 2);
+  if (body.length > max - (makeProof ? PROOF_SIZE : 0) - (makeSigner ? SIGNER_SIZE : 0)) throw new Error('Message is too long');
+  const plain = new Uint8Array(max + 2);
   new DataView(plain.buffer).setUint16(0, body.length | (makeProof ? HAS_PROOF : 0));
   plain.set(body, 2);
   if (makeProof) plain.set(makeProof(body), plain.length - PROOF_SIZE);
   if (makeSigner) plain.set(makeSigner(body), plain.length - (makeProof ? PROOF_SIZE : 0) - SIGNER_SIZE);
+  return plain;
+}
+
+export function seal(publicKey, text, makeProof, makeSigner) {
+  const plain = packBody(TEXT_MAX, text, makeProof, makeSigner);
   const { cipherText, sharedSecret } = kem.encapsulate(publicKey);
   const packet = new Uint8Array(PACKET_SIZE);
   packet.set(cipherText);
@@ -91,20 +99,27 @@ export function seal(publicKey, text, makeProof, makeSigner) {
   return packet;
 }
 
+export function readBody(plain) {
+  const head16 = new DataView(plain.buffer, plain.byteOffset).getUint16(0);
+  const size = head16 & ~HAS_PROOF;
+  const proof = head16 & HAS_PROOF ? plain.slice(-PROOF_SIZE) : null;
+  if (size > plain.length - 2 - (proof ? PROOF_SIZE : 0)) return null;
+  const body = plain.slice(2, 2 + size);
+  const end = plain.length - (proof ? PROOF_SIZE : 0);
+  const last = end - SIGNER_SIZE >= 2 + size ? plain.slice(end - SIGNER_SIZE, end) : [];
+  return { text: new TextDecoder().decode(body), body, proof, signer: last.some(Boolean) ? last : null };
+}
+
 // Returns { text, body, proof, signer }, or null when the packet is for someone else. Both look the same from outside.
+// One that's for us but also needs a day's key gives { daily }, for openDaily() in day-keys.js.
 export function open(secretKey, packet) {
   if (packet.length !== PACKET_SIZE) return null;
   try {
-    const head = packet.subarray(0, KEM_SIZE);
-    const plain = chacha20poly1305(kem.decapsulate(head, secretKey), NONCE, head).decrypt(packet.subarray(KEM_SIZE));
-    const head16 = new DataView(plain.buffer, plain.byteOffset).getUint16(0);
-    const size = head16 & ~HAS_PROOF;
-    const proof = head16 & HAS_PROOF ? plain.slice(-PROOF_SIZE) : null;
-    if (size > TEXT_MAX - (proof ? PROOF_SIZE : 0)) return null;
-    const body = plain.slice(2, 2 + size);
-    const end = plain.length - (proof ? PROOF_SIZE : 0);
-    const last = end - SIGNER_SIZE >= 2 + size ? plain.slice(end - SIGNER_SIZE, end) : [];
-    return { text: new TextDecoder().decode(body), body, proof, signer: last.some(Boolean) ? last : null };
+    const head = packet.slice(0, KEM_SIZE);
+    const secret = kem.decapsulate(head, secretKey);
+    const plain = chacha20poly1305(secret, NONCE, head).decrypt(packet.subarray(KEM_SIZE));
+    if (new DataView(plain.buffer, plain.byteOffset).getUint16(0) !== DAILY) return readBody(plain);
+    return { daily: { day: plain[2], box: plain.slice(3), secret, head } };
   } catch {
     return null;
   }

@@ -1,4 +1,5 @@
 import * as c from './crypto.js';
+import { DAYS_KEPT, dayAt, moveDays, openDaily, packDays, readDays, startDays } from './day-keys.js';
 import { qrCode } from './qr.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
@@ -38,6 +39,8 @@ let wait = '';         // how long a freq sent now could take, if the station is
 let powBits = DEFAULT_POW_BITS;
 let last = 0;          // newest slot downloaded
 let me = null;         // { seed, publicKey, secretKey, sign }
+let days = null;       // what our daily keys come from, see day-keys.js
+let needDay = [];      // freqs for us that still have to be opened with a daily key
 let lock = null;       // from vault.js, in memory only
 let pending = null;    // { seed, inbox, erased, contacts } waiting for a passphrase
 let justLocked = false; // the page reloaded because of the Lock now button
@@ -84,7 +87,7 @@ async function call(path, options) {
   return res;
 }
 
-const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts });
+const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts, ...(days && { days: packDays(days) }) });
 const writeVault = (using) => store.set('vault', closeVault(using, vaultData()));
 
 const NO_SPACE = "This browser is out of space, so new messages aren't being saved. Erase some to make room.";
@@ -212,6 +215,7 @@ async function openPackets(packets, key) {
   return packets.map((p) => c.open(key ?? me.secretKey, p));
 }
 
+const CANT_OPEN = "A freq came for you that this browser can't open. It was locked to a daily key this browser doesn't have. That happens if you've unlocked this call sign in another browser since, or have just restored it. Ask them to send it again.";
 // Returns whether the packet was for us.
 function receive(slot, packet, own, byWords) {
   const got = own ?? byWords;
@@ -223,16 +227,28 @@ function receive(slot, packet, own, byWords) {
   if (!own && byWords && given) given.id = id;
   const seen = erasedIds.has(id) || opened.some((m) => m.id === id);
   if (mine && !seen) {
-    const { text, body, proof, signer } = got;
-    // Going by our own clock too, or a station that turned its clock back could pass off an old message as new.
-    const inDate = slot > Date.now() / 1000 / c.SLOT_SECONDS - KEEP - LOG_ROWS;
-    const words = !own;
-    const from = !words && proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
-    opened = [{ slot, id, text, ...(words && { words }), ...(from && { from }), ...(!words && signer && inDate && { sig: hex(signer) }) }, ...opened].sort((a, b) => b.slot - a.slot);
-    found = true;
-    unseen.add(id);
+    if (got.daily) own && needDay.push({ slot, id, daily: got.daily }); // the five words have no daily key
+    else keep(slot, id, got, !own);
   }
   return mine;
+}
+
+function keep(slot, id, { text, body, proof, signer, locked }, words) {
+  // Going by our own clock too, or a station that turned its clock back could pass off an old message as new.
+  const inDate = slot > Date.now() / 1000 / c.SLOT_SECONDS - KEEP - LOG_ROWS;
+  const from = !words && proof && inDate && contacts.find((x) => x.code && checkProof(proof, unhex(x.code), x.sign, me.sign, slot, body))?.sign;
+  opened = [{ slot, id, text, ...(words && { words }), ...(locked && { locked }), ...(from && { from }), ...(!words && signer && inDate && { sig: hex(signer) }) }, ...opened].sort((a, b) => b.slot - a.slot);
+  found = true;
+  unseen.add(id);
+}
+
+// Like checkSigners(), this takes a few milliseconds for each, so it waits until the next request has its time.
+function openDays() {
+  if (!me || !days) return;
+  for (const { slot, id, daily } of needDay) {
+    if (!opened.some((m) => m.id === id)) keep(slot, id, openDaily(daily, days) ?? { text: CANT_OPEN, locked: true }, false);
+  }
+  needDay = [];
 }
 
 // Checks who signed new messages. It takes a few milliseconds each, so it waits until the next request has its time, or the station could
@@ -319,6 +335,8 @@ async function update() {
   // or a bad station could send one packet and tell from our next request whether it was ours.
   drawLog();
   drawWait();
+  if (!lost) turnDay();
+  openDays();
   checkSigners();
   drawInbox();
   if (given && !given.id && !lost && rescan === null) note('given-note', GIVEN_NOT_YET);
@@ -433,7 +451,8 @@ function drawLog() {
   }));
 }
 
-function senderOf({ words, from, by, nick }) {
+function senderOf({ words, locked, from, by, nick }) {
+  if (locked) return 'Not opened';
   if (words) return 'Opened with five words. Anyone who had them could have sent this.';
   // Don't mention a proof that failed. A stranger can add a fake one to sound believable.
   if (!from && !by) return 'Not proven. Anyone could have sent this.';
@@ -734,10 +753,22 @@ const withGiven = (inbox) => [...opened.filter((m) => m.words && !inbox.some((x)
 const note = (id, text) => { $(id).textContent = text; };
 const show = (id) => { for (const p of ['busy', 'insecure', 'no-sign', 'choose', 'locked', 'has-sign']) $(p).hidden = p !== id; };
 
-function useSeed(seed) {
+// Deletes the daily keys that are too old. Only once the station has told us the time, and both clocks have to agree that a day is over.
+// Otherwise a wrong clock, or a station that sets its own ahead, would delete keys we still need.
+function turnDay() {
+  if (!me) return;
+  const today = dayAt(Math.min(Date.now(), now() * 1000));
+  const next = moveDays(days ?? startDays(today - DAYS_KEPT), today);
+  if (next === days) return;
+  days = next;
+  saveVault();
+}
+
+function useSeed(seed, saved) {
   const keys = c.keysFromSeed(seed);
   me = { seed, ...keys, sign: c.callSign(keys.publicKey) };
   setWorkerKey(me.secretKey);
+  days = readDays(saved);
   handed = 0;
   navigator.locks?.request(UNLOCKED, () => new Promise(() => {})); // the background check leaves alerts to us while we hold this
   show('has-sign');
@@ -828,7 +859,7 @@ $('unlock').onsubmit = async (e) => {
     lock = found.lock;
     ({ erased, contacts = [] } = found.data); // vaults from before contacts have none
     opened = withGiven(found.data.inbox);
-    useSeed(readRecoveryKey(found.data.seed).seed);
+    useSeed(readRecoveryKey(found.data.seed).seed, found.data.days);
     moveFocus($('sign-title'), $('unlock'));
     keepKeys(invited);
     pinNames();
@@ -976,7 +1007,8 @@ function dropKeys() {
   me?.secretKey?.fill(0);
   me?.seed?.fill(0);
   lock?.key?.fill(0);
-  me = lock = null; // a scan still running must not save anything again
+  days?.state.fill(0);
+  me = lock = days = null; // a scan still running must not save anything again
   setWorkerKey(null);
   stopWorkers();
 }
