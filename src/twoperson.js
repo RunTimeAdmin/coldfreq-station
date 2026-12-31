@@ -10,10 +10,10 @@ const KEY_SIZE = 32;
 const DROP_SIZE = 4;
 const NONCE = new Uint8Array(12);
 
-// Version 2 is base64 and always the same size, so a half doesn't show how long the message is. We only send this one:
+// Version 2 is base64 and always the same size, so a half doesn't show how long the message is:
 //   CF2P|2|DROP ID|A or B|half of K (43)|ChaCha20-Poly1305 of [length u16][text][zero padding] (938), TEXT_MAX characters in all
 // Version 3 is the same with 14 bytes less text (919), so it fits a freq locked with a daily key, DAILY_TEXT_MAX characters in all.
-// We only read it until the published extension can too.
+// It's the only one we send. We still read version 2, for saved messages and pages from before that.
 // Version 1 was hex with no padding. Saved messages can still be in it, so we go on reading it.
 export const TWO_PERSON_MAX = 685; // bytes of UTF-8
 export const TWO_PERSON_DAILY_MAX = 671;
@@ -25,7 +25,7 @@ const aadOf = (version, dropId) => new TextEncoder().encode(`coldfreq-2p-v${vers
 const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '');
 const base64ToHex = (text) => bytesToHex(Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0)));
 
-export function makeTwoPerson(plaintext, version = 2) {
+export function makeTwoPerson(plaintext, version = 3) {
   const max = version === 3 ? TWO_PERSON_DAILY_MAX : TWO_PERSON_MAX;
   const text = new TextEncoder().encode(plaintext);
   if (text.length > max) throw new Error('Message is too long');

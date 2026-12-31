@@ -10,7 +10,6 @@ A broadcast station gets busier with every listener, because everyone downloads 
 
 ## Later
 
-- **Daily keys for two-person messages.** Ordinary freqs have them. The two halves have to get a little shorter first.
 - **Firefox.** The extension is only tested in Chrome.
 - **Phones.** Proper testing on real iPhones and Android phones.
 - **Stations for classes and clubs.** Make a private one easier to set up than it is in [SELF-HOSTING.md](SELF-HOSTING.md).

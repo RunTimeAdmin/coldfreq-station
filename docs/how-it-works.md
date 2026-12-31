@@ -28,7 +28,7 @@ A thief with your recovery key and a recording can see that freqs came for you a
 
 If somebody has no daily key, the freq is locked to their permanent key alone and the page says so. Once you've written to a saved contact with one, the page won't go back: if it goes missing, or the station gives out one that doesn't work, filler is sent and the page says why. Locking does the same work in every case, so the time it takes doesn't tell the station which it was. The page also saves your contacts before every send, changed or not, for the same reason. The station could hand out a false daily key. It still couldn't read the freq, and neither could the person it's for.
 
-Two kinds don't use daily keys. Freqs locked to five words have none. The halves of a two-person message fill the packet, so they stay on the permanent keys for now.
+Each half of a two-person message is locked with that person's daily key in the same way. If the station is hiding a key that a saved contact had before, no half goes out after that. Freqs locked to five words have no daily key.
 
 A daily key is only in the browser that made it. After a restore on another device, freqs already sent to the old browser's key show up as "a freq came for you that this browser can't open".
 
@@ -81,7 +81,7 @@ Names are off unless `NAMES=on`. They also need `burns.js` running with the same
 
 ## The two-person rule
 
-The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. The locked text is always the same size, so one half can't open it or show how long the message is. These messages hold up to 685 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
+The browser locks the message with a random key, splits the key in half and sends each half to a different person in its own packet, along with the locked text. The locked text is always the same size, so one half can't open it or show how long the message is. These messages hold up to 671 bytes and can't carry a code-word proof. The station sees two packets arrive together, which hints that someone used it.
 
 ## Five words
 
