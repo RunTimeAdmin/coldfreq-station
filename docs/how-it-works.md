@@ -12,19 +12,25 @@ To send, the browser downloads the whole list of public keys and finds the right
 
 The list comes in blocks of up to 1,250 keys. The page keeps them in memory until you close it, so sending again only downloads the blocks that changed, and it always takes all of those. The list holds 20,000 keys, about 24 MB. When it's full, each new key takes the place of a random one, and whoever was dropped is listed again the next time they unlock.
 
-An invite link carries a call sign and its public key after the `#`, which browsers don't send to the server. The page checks that the key belongs to the call sign. With the key in hand, a sender doesn't need the station to list it. A short link with only the call sign is there for apps that won't take 1,700 characters. Whatever app the link is shared through can read it, and it can stay in the browser's history.
+An invite link carries a call sign and its public key after the `#`, which browsers don't send to the server. The page checks that the key belongs to the call sign. With the key in hand, a sender doesn't need the station to list it, unless they've written to that call sign with a [daily key](#daily-keys) before. A short link with only the call sign is there for apps that won't take 1,700 characters. Whatever app the link is shared through can read it, and it can stay in the browser's history.
 
 ## Daily keys
 
-This part isn't finished. Browsers make daily keys and hand them out, but nobody's page locks freqs with them yet.
-
-One permanent key opens every freq sent to a call sign, old ones too. So the browser also makes a key for each day (X25519). It starts from a random number, and each day's secret comes from the one before, so an old one can't be worked out again. Two days after a day ends, that day's secret is deleted, or the next time you unlock if the page isn't open then. A backup file leaves them out.
+On its own, one permanent key would open every freq sent to a call sign, old ones too. So the browser also makes a key for each day (X25519). It starts from a random number, and each day's secret comes from the one before, so an old one can't be worked out again. Two days after a day ends, that day's secret is deleted, or the next time you unlock if the page isn't open then. A backup file leaves them out.
 
 When you unlock, the browser gives the station the public halves for the next 30 days, all at once. One a day would show everyone which days you were here. It proves the call sign is yours the way claiming a name does: the station locks a fresh secret to your public key, and the browser answers with an HMAC, made from that secret, over the call sign, the days and the keys. A page left open does this again every 12 hours, so if you change networks in between, the station can tie the new address to your call sign. If two browsers have the same call sign, the last one to do it is the one whose keys count.
 
 `GET /api/days` gives everyone the whole table for today: 16 bytes of each public key's SHA-256 hash and that day's key. Keys for later days stay on the station. The table does show some things. If you stay away for a month, your entry goes, so anyone who keeps copies can tell about when you last unlocked. If you move to another browser, your key changes in the middle of a run.
 
-The station could hand out a false daily key. That wouldn't let it read a freq, because the permanent key is needed as well.
+To send, the browser downloads that table every time, whoever the freq is for. It locks the text twice. The outer layer is an ordinary X-Wing packet that says "for you, on this day". The inner one also needs the day's key, and uses the one-time X25519 key that every packet already carries, so the packet stays 2,138 bytes and looks like any other. It leaves 981 bytes for the text.
+
+A thief with your recovery key and a recording can see that freqs came for you and on which days. They can't read ones whose daily key is gone. The daily key isn't post-quantum, so the recovery key and a large quantum computer together could. The freq itself is still protected by both halves of X-Wing.
+
+If somebody has no daily key, the freq is locked to their permanent key alone and the page says so. Once you've written to a saved contact with one, the page won't go back: if it goes missing, or the station gives out one that doesn't work, filler is sent and the page says why. Locking does the same work in every case, so the time it takes doesn't tell the station which it was. The page also saves your contacts before every send, changed or not, for the same reason. The station could hand out a false daily key. It still couldn't read the freq, and neither could the person it's for.
+
+Two kinds don't use daily keys. Freqs locked to five words have none. The halves of a two-person message fill the packet, so they stay on the permanent keys for now.
+
+A daily key is only in the browser that made it. After a restore on another device, freqs already sent to the old browser's key show up as "a freq came for you that this browser can't open".
 
 ## Packets
 
@@ -34,7 +40,7 @@ Every packet is 2,138 bytes, whatever is in it:
 |---|---|
 | 1,120 | X-Wing ciphertext (ML-KEM-768 and X25519), which carries a fresh key for this packet |
 | 2 | Text length, plus one bit that says whether there's a code-word proof |
-| 1,000 | The text in UTF-8, padded with zeros. Accents and emoji take more than one byte. A proof takes the last 20 bytes. |
+| 1,000 | The text in UTF-8, padded with zeros. Accents and emoji take more than one byte. A proof takes the last 20 bytes. With a daily key, this holds the day and the inner layer, and 981 bytes are left for text. |
 | 16 | Poly1305 tag |
 
 Everything after the first row is encrypted with ChaCha20-Poly1305. **Raw wire** on the receiver shows the live packet, and **LAB** explains each part.
@@ -89,7 +95,7 @@ Whoever has the words can read the freq, and can send another one to the same wo
 
 The key, contacts, opened messages and erased message ids are encrypted with XChaCha20-Poly1305 under a passphrase, using scrypt (N=2^17, r=8, p=1). The passphrase is needed on every page load and can't be reset. It can be changed by someone who knows the current one, but the key inside stays the same, so a copy of the browser's data taken earlier still opens with the old passphrase.
 
-Erased message ids are kept for good, because someone who recorded a broadcast can send it again once the station has forgotten it. The recovery key brings back the call sign and the last 24 hours of messages, but not contacts or erased ids. A backup file holds everything the vault does, encrypted the same way under the passphrase in use when it was saved. Anyone who gets a copy can try guesses at that passphrase. The last slot checked is saved in the clear, and only once a catch-up has ended. The next unlock tells the station that slot, so a place saved halfway through could show which packet was yours. Closing the page during a catch-up means it starts over. If the browser runs out of space for messages, the next unlock checks the full day again.
+Erased message ids are kept for good, because someone who recorded a broadcast can send it again once the station has forgotten it. The recovery key brings back the call sign, but not contacts, erased ids or daily keys. A backup file holds everything the vault does except daily keys, encrypted the same way under the passphrase in use when it was saved. Anyone who gets a copy can try guesses at that passphrase. The last slot checked is saved in the clear, and only once a catch-up has ended. The next unlock tells the station that slot, so a place saved halfway through could show which packet was yours. Closing the page during a catch-up means it starts over. If the browser runs out of space for messages, the next unlock checks the full day again.
 
 ## What can still leak
 
@@ -99,7 +105,7 @@ The station also tells everyone when the wait is long, so people know before the
 
 The station sees the internet address that sent a packet and when, and which address registered a key. It also knows which slots were filler. The app doesn't log any of this, but whoever runs the server could.
 
-Whoever has a stolen recovery key can also try guesses at your code words, using the proofs inside the packets it opens.
+Whoever has a stolen recovery key can also try guesses at your code words, using the proofs inside the packets it opens. Daily keys keep them out of packets that were locked with one and are more than two or three days old.
 
 A code word only convinces the two people who share it, since either of them could have made the proof. If you save the wrong person's call sign and send them a proven message, they can try guesses at the code word on their own computer. Scrypt makes each guess slow, but a short or common phrase could still fall. A proof is good for 12 hours after sending, so an old message aired again later shows as not proven. Your browser also checks its own clock, so a station that lies about the time can stretch that to about a day and a half at most. If your clock is an hour or more fast, some real proofs can show as not proven too. Proofs are checked once, when a message arrives. They use the sender's own clock, and nothing is sent if that clock and the station's are more than 5 minutes apart.
 
@@ -123,7 +129,7 @@ The station answers these requests:
 | `GET /api/keys/index` | 16 bytes for each block of the call sign list, which change when the block does |
 | `GET /api/keys?block=N` | One block, up to 1,250 public keys of 1,216 bytes each |
 | `POST /api/keys` | Adds a public key |
-| `GET /api/days?have=TAG` | Today's daily keys, or 204 if they haven't changed |
+| `GET /api/days?have=TAG` | Everyone's daily key for today, or 204 if they haven't changed |
 | `POST /api/days/challenge`, `/api/days` | Proves you own a call sign, and hands over its next 30 daily keys |
 | `POST /api/send` | Queues one packet, with its proof of work in `X-ColdFreq-PoW` |
 | `GET /api/names?have=TAG` | The vanity name table, or 204 if it hasn't changed |

@@ -1,5 +1,5 @@
 import * as c from './crypto.js';
-import { DAYS_KEPT, dayAt, moveDays, openDaily, packDayPost, packDays, publicDays, readDays, startDays } from './day-keys.js';
+import { DAILY_TEXT_MAX, DAYS_KEPT, DAY_TABLE_MAX, dayAt, lockTo, moveDays, openDaily, packDayPost, packDays, publicDays, readDayTable, readDays, startDays } from './day-keys.js';
 import { qrCode } from './qr.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
@@ -57,7 +57,7 @@ let opened = []; // [{ slot, id, text, words, from, by, nick, sig }]. from is a 
 let namesKnown = false; // the station has said which names it has, or that it has none
 let names = null;      // the station's vanity names, from readTable(), or null if it has none
 let namesAt = 0;       // when to ask for them again, by performance.now()
-let contacts = [];     // [{ name, sign, code, key, nick }], where code is a key made from a code word, key is their public key and nick is their vanity name, all optional
+let contacts = [];     // [{ name, sign, code, key, nick, daily }], where code is a key made from a code word, key is their public key, nick is their vanity name and daily says they've had a daily key, all optional
 let erased = []; // [{ slot, id }], kept for good. Anyone who recorded a broadcast can send it again after the station forgets it.
 let erasedIds = new Set(), erasedFrom = erased; // the same ids, for looking up
 let onAir = null;      // { slot, groups, mine, silent, raw }, where mine means the one read aloud and silent means another in the same slot
@@ -119,7 +119,7 @@ async function fetchFeed(since) {
 // Hands the station the public halves of our daily keys, so senders can use them. Every unlock does this, so the last browser to unlock
 // is the one that gets them, and a page left open does it again before they run out. Never because of a message, like updateNames().
 async function publishDays() {
-  // If our clock is days off, we'd be handing out the wrong days. Senders then lock to the permanent key alone.
+  // If our clock is days off, we'd be handing out the wrong days.
   const first = dayAt(now() * 1000);
   if (!listed || !days || !daysSaved || performance.now() < daysAt || days.day > first || Math.abs(first - dayAt(Date.now())) > 1) return;
   daysAt = performance.now() + DAYS_RETRY;
@@ -825,14 +825,14 @@ async function listUs() {
     const { status } = await call('/api/keys', { method: 'POST', body: self.publicKey });
     if (status === 204 && me === self) listed = true;
     if (status === 429) {
-      note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list. Only people with your full invite link, or who have written to you before, can reach you. Your call sign is saved. Open this page again in an hour or two.");
+      note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list, and most people can't write to you yet. Your call sign is saved. Open this page again in an hour or two.");
       return false;
     }
     if (status !== 204) throw new Error();
     note('sign-note', '');
     return true;
   } catch {
-    note('sign-note', "The station hasn't listed your call sign, so only people with your full invite link, or who have written to you before, can reach you. Reload to try again.");
+    note('sign-note', "The station hasn't listed your call sign, so most people can't write to you yet. Reload to try again.");
     return false;
   }
 }
@@ -1240,6 +1240,13 @@ function keepKeys(keys) {
   contacts = contacts.map((x) => (!x.key && keys.get(x.sign) ? { ...x, key: hex(keys.get(x.sign)) } : x));
   saveVault();
 }
+// The same for a freq that's about to go, plus that they have a daily key, so we notice if it goes missing. Before sending, or a station
+// could refuse the freq, leave the key out and get the same words without it. It always saves, or the time would show there was something new.
+function keepForSend(keys, daily = false) {
+  if (!me) return;
+  contacts = contacts.map((x) => (keys.get(x.sign) ? { ...x, key: x.key ?? hex(keys.get(x.sign)), ...(daily && { daily }) } : x));
+  saveVault();
+}
 
 // A link with a vanity name, like #to=NIGHTOWL, opens the send box on its own. The name stays in the browser, and
 // it's looked up in the table every page downloads.
@@ -1290,7 +1297,7 @@ const isByWords = () => $('by-words').checked;
 const answering = () => (me && isByWords() && $('answer-too').checked ? answerLine(me.sign) : '');
 const codeOf = (sign) => contacts.find((x) => x.sign === sign)?.code;
 const left = () => {
-  const budget = isByWords() ? c.TEXT_MAX - answering().length : isTwoPerson() ? TWO_PERSON_MAX : c.TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
+  const budget = isByWords() ? c.TEXT_MAX - answering().length : isTwoPerson() ? TWO_PERSON_MAX : DAILY_TEXT_MAX - (codeOf(signOf($('to').value)) ? c.PROOF_SIZE : 0) - (signing() ? c.SIGNER_SIZE : 0);
   return budget - c.textSize($('text').value);
 };
 $('text').oninput = () => {
@@ -1324,10 +1331,11 @@ if ($('two-person-toggle')) {
 }
 
 // Seals to a key nobody has when we have none, and does the same work either way, so the station can't time which it was.
-function sealTo(key, text, makeProof, sign) {
+// For the halves of a two-person message, which fill the packet and leave no room for a daily key.
+// shortcut: they stay on the permanent key, make them 19 bytes shorter once the published extension can read that size.
+function sealTo(key, text) {
   const spare = c.keysFromSeed(c.newSeed()).publicKey;
-  const to = key ?? spare;
-  return c.seal(to, text, makeProof, sign && ((body) => sign(to, body)));
+  return c.seal(key ?? spare, text);
 }
 $('sign-as').onchange = () => $('text').oninput();
 
@@ -1352,6 +1360,17 @@ async function updateKeyList() {
     }));
   }
 }
+
+// Today's daily keys, everybody's. Downloaded for every freq, even one that can't use them.
+let dayTable = { tag: '', day: 0, keys: new Map() };
+async function updateDayTable() {
+  const res = await call(`/api/days?have=${dayTable.tag}`);
+  if (res.status === 204) return;
+  if (!res.ok) throw Object.assign(new Error(), { status: res.status });
+  dayTable = readDayTable(await readBytes(res, DAY_TABLE_MAX));
+}
+// Another day's key could be one they've deleted, or one that hasn't started and would be kept for weeks.
+const rightDay = () => !dayTable.keys.size || [-CLOCK_SLACK, CLOCK_SLACK].some((off) => dayAt(Date.now() + off) === dayTable.day);
 
 let drop = null; // a two-person message that isn't fully sent yet, so trying again finishes it instead of starting a new one
 const TOO_FAST = 'Too much has come from your network in a short time. Your message is still here. Wait a few minutes and try again.';
@@ -1385,11 +1404,13 @@ $('send').onsubmit = async (e) => {
     // Download the whole list and search it here, so the station never learns who we are looking for.
     try {
       await updateKeyList();
+      await updateDayTable();
     } catch (err) {
       if (err.status === 429) return note('send-note', TOO_FAST);
       throw err;
     }
     if (Math.abs(clockSkew) > CLOCK_SLACK) return note('send-note', "Your clock and the station's are more than 5 minutes apart, so nothing was sent. Check the time on your device.");
+    if (!rightDay()) return note('send-note', "The station's daily keys are for another day, so nothing was sent. Your message is still here. Try again in a few minutes.");
     // The station could leave a name off the list and watch whether we still send, or time how long we search.
     // So always go through the whole list, always seal something new, and always send it.
     let key = wordKey ?? knownKey(to);
@@ -1415,6 +1436,7 @@ $('send').onsubmit = async (e) => {
       const real = Boolean(key && key2);
       const useful = drop.through.map((done) => real && !done);
       const packets = [key, key2].map((k, i) => sealTo(useful[i] ? k : null, drop.halves[i]));
+      keepForSend(new Map([[to, key], [to2, key2]]));
       // The one that failed last time goes first, or filler could use up the only send we have left.
       for (const i of drop.first ? [1, 0] : [0, 1]) {
         const packet = packets[i];
@@ -1435,14 +1457,15 @@ $('send').onsubmit = async (e) => {
       const { dropId } = drop;
       if (real) drop = null;
       if (!real) return note('send-note', "One of those call signs isn't on the station's list. Check them for typos, or ask that person to unlock ColdFreq or send you their full invite link.");
-      keepKeys(new Map([[to, key], [to2, key2]]));
       clearText();
       return note('send-note', `Two-person drop #${dropId} locked into 2 packets and waiting for a slot.${waiting()}`);
     }
     // Proofs use this device's clock. The station could set its own ahead and air the message days later.
     note('send-note', 'Solving anti-flood stamp and locking packet');
     const sentSlot = Math.floor(Date.now() / 1000 / c.SLOT_SECONDS);
-    const packet = sealTo(key, text + ending, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
+    const had = contacts.some((x) => x.sign === to && x.daily);
+    const { packet, daily, refused } = lockTo(key, had, dayTable, text + ending, code && ((body) => prove(unhex(code), from, to, sentSlot, body)), as && ((theirKey, body) => makeSigner(as.seed, as.key, theirKey, sentSlot, body)));
+    keepForSend(new Map([[to, key]]), daily);
     const id = hex(c.fingerprint(packet));
     sent.add(id);
     const { status } = await postPacket(packet);
@@ -1450,7 +1473,11 @@ $('send').onsubmit = async (e) => {
     if (status === 429) return note('send-note', TOO_FAST);
     if (status === 503) return note('send-note', "The station is crowded and can't take this message now. Your message is still here. Try again later.");
     if (status !== 202) throw new Error();
-    if (!key) {
+    if (refused === 'no day key') {
+      sent.delete(id);
+      return note('send-note', "Your freq wasn't sent. The station has no working daily key for them, though it should. They may not have unlocked ColdFreq for a month, or the station lost it or is hiding it. Ask them to unlock ColdFreq, then try again.");
+    }
+    if (refused) {
       sent.delete(id);
       return note('send-note', "That call sign isn't on the station's list. Check it for typos, or ask its owner to unlock ColdFreq or send you their full invite link.");
     }
@@ -1460,8 +1487,7 @@ $('send').onsubmit = async (e) => {
       $('hand-over').hidden = false;
       return note('send-note', `Your freq is locked and waiting for a slot.${waiting()} Your friend needs the five words above to open it.`);
     }
-    keepKeys(new Map([[to, key]]));
-    note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.`);
+    note('send-note', `Your freq is locked${code ? ' with your proof' : ''}${as ? `, signed ${as.name},` : ''} and waiting for a slot.${waiting()} This page will tell you when it airs.${daily || to === from ? '' : " They don't have a daily key yet, so a recovery key stolen later could still open it."}`);
   } catch {
     note('send-note', "That didn't reach the station. Your message is still here, so try again.");
   } finally {
