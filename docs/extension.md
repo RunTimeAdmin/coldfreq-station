@@ -8,12 +8,16 @@ For coldfreq.com, install it from the [Chrome Web Store](https://chromewebstore.
 npm run build:extension                                    # for http://localhost:5195
 STATION=https://station.example npm run build:extension    # for a hosted station (Git Bash or Linux)
 npm run build:store                                        # a zip for the Chrome Web Store, for coldfreq.com
+npm run build:firefox                                      # Firefox, also for coldfreq.com unless you set STATION
 ```
 
-The first two make `dist/extension`. In Chrome, Edge or Brave, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick that folder. Firefox isn't supported.
+The first two make `dist/extension`. In Chrome, Edge or Brave, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick that folder.
+
+The Firefox one goes in `dist/firefox`, with a zip in `dist`. It isn't in Mozilla's add-on store yet. To try it, open `about:debugging#/runtime/this-firefox`, choose "Load Temporary Add-on" and pick `manifest.json` in that folder. Firefox removes it, and what it saved may go too, when you quit. It needs Firefox 140 or newer on a computer.
 
 - The toolbar button opens the extension's page, or goes back to it if it's already open. Opening the station's address or an invite link opens it too, without asking the station for a page. To see the website itself on this PC, use `http://127.0.0.1:5195`.
-- It can only reach the station it was built for. It uses the `declarativeNetRequestWithHostAccess` permission, plus access to the station's address, to stop the station's own page and open its copy. The browser may show a "blocked" page for a moment first.
+- It can only reach the station it was built for. It uses the `declarativeNetRequestWithHostAccess` permission, plus access to the station's address, to stop the station's own page and open its copy. The browser may show a "blocked" page for a moment first. In Firefox it uses `webRequest` and `webRequestBlocking` for this.
+- Firefox gives every install a permanent ID and puts it on what the extension sends. The extension takes it off and sends an `X-ColdFreq` header instead, so the station never sees the ID. If you take away its access to the station, it stops and asks for it back, because it can't remove the ID without it.
 - It can give alerts with its page closed, if you turn that on. It then checks for broadcasts once a minute while the browser is running. Your private key stays in the browser's memory for that, never on disk, until you press Lock now, turn it off or quit the browser. The `alarms` and `storage` permissions are for this.
 - Vanity names work in it, but it leaves out the payment steps, because the store limits what an extension can sell. People get a name on the website, and can claim it in either place.
 - The website and the extension keep separate data. To move a call sign with its contacts and messages, save a backup file in one and restore it in the other. Save the file before you install, because the station's address opens the extension from then on. Don't keep using both, because they won't stay in step.

@@ -1,11 +1,13 @@
-// The zip for the Chrome Web Store, and what the extension does with tabs.
+// The zip for the stores, and what the extension does with tabs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { crc32, inflateRawSync } from 'node:zlib';
+import { buildSync } from 'esbuild';
 import { zipFolder } from '../tools/zip.mjs';
 
 function unzip(zip) {
@@ -88,4 +90,78 @@ test('the toolbar button goes back to an open page instead of opening a second o
   assert.deepEqual(await run([], null, []), { created: OURS });
   assert.deepEqual(await run([], null, [{ tabId: 4, windowId: 2, documentUrl: 'chrome-extension://me/guide.html' }]), { created: OURS });
   assert.deepEqual(await run([], null, [{ tabId: 5, windowId: 3, documentUrl: `${OURS}#abc` }]), { 5: 'front', window: 3 });
+});
+
+// Runs the Firefox background page the same way. Returns its listeners and what it did.
+async function runFirefox({ open = [], access = true } = {}) {
+  const heard = {}, did = {};
+  const on = (name) => ({ addListener: (f, filter) => { heard[name] = f; if (filter) assert.deepEqual([...filter.urls], ['*://station.example/*']); } });
+  const chrome = {
+    runtime: { getURL: (p) => `moz-extension://me/${p}`, onMessage: on('ask') },
+    webRequest: { onBeforeRequest: on('visit'), onBeforeSendHeaders: on('headers') },
+    permissions: { contains: async () => access },
+    action: { onClicked: on('click') },
+    alarms: { onAlarm: on('alarm'), clear: async () => {} },
+    storage: { session: { get: async () => { did.checked = true; return { key: '00', at: { since: 1 } }; }, remove: async () => { did.wiped = true; } } },
+    notifications: { onClicked: on('tapped'), clear: async (id) => { did.cleared = id; } },
+    windows: { update: async (id, { focused }) => { did.window = focused && id; } },
+    tabs: { query: async () => open, update: async (id, { url, active }) => { did[id] = url ?? (active && 'front'); }, create: async ({ url }) => { did.created = url; } },
+  };
+  const { outputFiles } = buildSync({ entryPoints: [fileURLToPath(new URL('../extension/firefox-background.js', import.meta.url))], bundle: true, write: false, format: 'iife', define: { STATION: '"https://station.example"' } });
+  const fetch = async (_, { mode }) => { did.mode = mode; return { ok: false }; };
+  vm.runInNewContext(outputFiles[0].text, { chrome, fetch, URL, AbortSignal, Uint8Array, TextEncoder, TextDecoder, crypto, navigator: { locks: { query: async () => ({ held: [] }) } }, Notification: { permission: 'granted' } });
+  return { heard, did };
+}
+
+test('Firefox: a visit to the station opens our page and keeps the invite', async () => {
+  const { heard: { visit }, did } = await runFirefox();
+  assert.equal(visit({ tabId: 1, url: 'https://station.example/#to=NIGHTOWL' }).cancel, true);
+  assert.equal(visit({ tabId: 2, url: 'http://station.example/guide.html' }).cancel, true);
+  assert.equal(visit({ tabId: 3, url: 'https://station.example:8443/' }).cancel, undefined, 'another port is another site');
+  assert.deepEqual(did, { 1: 'moz-extension://me/index.html#to=NIGHTOWL', 2: 'moz-extension://me/index.html' });
+});
+
+test("Firefox: this install's ID never leaves, and only our own requests are marked", async () => {
+  const { heard: { headers } } = await runFirefox();
+  const requestHeaders = [{ name: 'Accept', value: '*/*' }, { name: 'Origin', value: 'moz-extension://me' }];
+  const names = (request) => headers({ url: 'https://station.example/api/send', requestHeaders, ...request }).requestHeaders?.map(({ name, value }) => `${name}: ${value}`).join();
+  assert.equal(names({ originUrl: 'moz-extension://me/index.html' }), 'Accept: */*,X-ColdFreq: 1');
+  for (const originUrl of [undefined, 'https://evil.test/', 'moz-extension://men/', 'https://evil.test/moz-extension://me/']) assert.equal(names({ originUrl }), undefined);
+  assert.equal(names({ originUrl: 'moz-extension://me/index.html', url: 'https://station.example:8443/' }), undefined);
+});
+
+test('Firefox: once access is taken away, nothing is asked of the station and the key is wiped', async () => {
+  for (const access of [true, false]) {
+    const { heard, did } = await runFirefox({ access });
+    assert.equal(await heard.ask('ready'), access);
+    await heard.alarm();
+    assert.deepEqual(did, access ? { checked: true, mode: 'same-origin' } : { wiped: true });
+  }
+});
+
+test('Firefox: the button and an alert go back to an open page', async () => {
+  const PAGE = 'moz-extension://me/index.html';
+  for (const [open, want] of [[[], { created: PAGE }], [[{ id: 4, windowId: 2, url: 'moz-extension://me/guide.html' }], { created: PAGE }], [[{ id: 5, windowId: 3, url: `${PAGE}#abc` }], { 5: 'front', window: 3 }]]) {
+    const button = await runFirefox({ open }), alert = await runFirefox({ open });
+    await button.heard.click();
+    assert.deepEqual(button.did, want);
+    await alert.heard.tapped('coldfreq');
+    assert.deepEqual(alert.did, { cleared: 'coldfreq', ...want });
+  }
+});
+
+test("Firefox: the page doesn't start without access, and reloads when it's taken away", async () => {
+  const code = readFileSync(new URL('../extension/firefox-start.js', import.meta.url), 'utf8').replace("import '/fetch.js';", '').replace("import('/app.js')", 'started()');
+  assert.ok(code.includes('await started()'));
+  for (const access of [true, false]) {
+    let started = 0, reloads = 0, removed, shown;
+    const button = [];
+    const chrome = { runtime: { getManifest: () => ({ host_permissions: ['*://station.example/*'] }), sendMessage: async () => access }, permissions: { onRemoved: { addListener: (f) => { removed = f; } }, request: async ({ origins }) => origins[0] === '*://station.example/*' } };
+    const document = { documentElement: { dataset: { station: 'https://station.example' } }, createElement: (tag) => { const el = { append() {} }; if (tag === 'button') button.push(el); return el; }, getElementById: () => ({ replaceChildren: (el) => { shown = el; } }) };
+    await vm.runInNewContext(`(async () => {${code}})()`, { chrome, document, URL, location: { reload: () => { reloads++; } }, started: () => { started++; } });
+    assert.deepEqual([started, Boolean(shown)], access ? [1, false] : [0, true]);
+    if (!access) await button[0].onclick();
+    removed();
+    assert.equal(reloads, access ? 1 : 2);
+  }
 });

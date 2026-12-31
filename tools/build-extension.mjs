@@ -2,19 +2,21 @@
 // STATION=https://station.example node tools/build-extension.mjs
 // Somebody else's station also reads STATION_NAME, STATION_OWNER and STATION_CONTACT, as server.js does.
 // With --store it makes a zip for the Chrome Web Store in dist/ instead, for coldfreq.com unless STATION says otherwise.
+// With --firefox it makes the Firefox version and its zip, also for coldfreq.com.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { isOurs, readStation, theirPage } from '../pages.js';
 import { zipFolder } from './zip.mjs';
 
+const firefox = process.argv.includes('--firefox');
 const store = process.argv.includes('--store');
-const station = new URL(process.env.STATION ?? (store ? 'https://coldfreq.com' : 'http://localhost:5195'));
+const station = new URL(process.env.STATION ?? (store || firefox ? 'https://coldfreq.com' : 'http://localhost:5195'));
 if (station.protocol !== 'https:' && (store || station.hostname !== 'localhost')) throw new Error('STATION must be an https address');
 // Links may use plain http even when the station doesn't.
 const pages = [...new Set([station.origin, `http://${station.host}`])].map((origin) => `${origin}/*`);
 const at = (path) => new URL(`../${path}`, import.meta.url);
-const folder = store ? 'dist/store' : 'dist/extension';
+const folder = firefox ? 'dist/firefox' : store ? 'dist/store' : 'dist/extension';
 const out = (path) => at(`${folder}/${path}`);
 const { version } = JSON.parse(readFileSync(at('package.json')));
 
@@ -24,8 +26,12 @@ const about = isOurs(new Set([station.hostname])) ? null : readStation(process.e
 if (about) for (const name of ['guide.html', 'about.html']) writeFileSync(out(name), theirPage(readFileSync(at(`public/${name}`), 'utf8'), about));
 else for (const name of ['guide.html', 'token.html', 'privacy.html', 'terms.html', 'contact.html']) cpSync(at(`public/${name}`), out(name));
 for (const name of ['app.js', 'worker.js', 'style.css', 'icon.svg', 'fonts', 'voice']) cpSync(at(`public/${name}`), out(name), { recursive: true });
-for (const name of ['background.js', 'takeover.js', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
-buildSync({ entryPoints: [fileURLToPath(at('src/watch.js'))], bundle: true, minify: true, format: 'iife', globalName: 'watch', target: 'es2022', outfile: fileURLToPath(out('watch.js')) });
+for (const name of [...(firefox ? [] : ['background.js', 'takeover.js']), 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png']) cpSync(at(`extension/${name}`), out(name));
+const bundle = (from, to, options) => buildSync({ entryPoints: [fileURLToPath(at(from))], bundle: true, minify: true, format: 'iife', target: 'es2022', outfile: fileURLToPath(out(to)), ...options });
+if (firefox) {
+  bundle('extension/firefox-background.js', 'background.js', { define: { STATION: JSON.stringify(station.origin) } });
+  for (const name of ['start.js', 'fetch.js']) cpSync(at(`extension/firefox-${name}`), out(name));
+} else bundle('src/watch.js', 'watch.js', { globalName: 'watch' });
 
 let page = readFileSync(at('public/index.html'), 'utf8');
 if (about) page = theirPage(page, about);
@@ -45,15 +51,16 @@ swap(page.match(/<div id="name-pay" hidden>.*?<\/div>(?=\s*<p id="name-paid")/s)
             <p>The extension doesn't sell names. You can get one for this call sign on the website:</p>
             <ol>
               <li>Press <b>Show recovery key</b> above and save the key.</li>
-              <li>Open a private (Incognito) window and go to ${station.host}. The extension is normally off there, so you get the website.</li>
+              <li>Open a private${firefox ? '' : ' (Incognito)'} window and go to ${station.host}. The extension is normally off there, so you get the website.</li>
               <li>Under <b>I already have one</b>, restore your call sign with that key, then press <b>NAMES</b>.</li>
             </ol>
             <p class="hint">Once your burn is in, you can claim the name there or here.</p>
           </div>`);
+if (firefox) swap('src="/app.js"', 'src="/start.js"');
 writeFileSync(out('index.html'), page);
 
 // A redirect rule would be simpler, but it loses the call sign and fails on links from other sites.
-writeFileSync(out('rules.json'), JSON.stringify(pages.map((address, i) => ({
+if (!firefox) writeFileSync(out('rules.json'), JSON.stringify(pages.map((address, i) => ({
   id: i + 1, action: { type: 'block' }, condition: { urlFilter: `|${address}`, resourceTypes: ['main_frame'] },
 }))));
 
@@ -63,23 +70,31 @@ writeFileSync(out('manifest.json'), JSON.stringify({
   name: 'ColdFreq',
   version,
   description: 'Send locked messages over a numbers station. Everyone gets every broadcast, and only the right key opens one.',
-  minimum_chrome_version: '116', // getContexts
+  ...(!firefox && { minimum_chrome_version: '116' }), // getContexts
   // Fixes the extension's ID, which server.js has to know. This is the public key the Chrome Web Store gave ColdFreq.
   // The store adds it by itself, so a store build has none.
-  ...(!store && { key: readFileSync(at('extension/key.txt'), 'utf8').trim() }),
+  ...(!store && !firefox && { key: readFileSync(at('extension/key.txt'), 'utf8').trim() }),
   icons,
-  action: { default_title: 'Open ColdFreq', default_icon: icons },
-  background: { service_worker: 'background.js' },
-  permissions: ['declarativeNetRequestWithHostAccess', 'alarms', 'storage'],
-  host_permissions: pages,
-  declarative_net_request: { rule_resources: [{ id: 'station', enabled: true, path: 'rules.json' }] },
-  // Stops a site that opened this tab from swapping it for a fake later.
-  cross_origin_opener_policy: { value: 'same-origin' },
-  content_scripts: [{ matches: pages, js: ['takeover.js'], run_at: 'document_start' }],
+  action: { default_title: 'Open ColdFreq', default_icon: icons, ...(firefox && { default_area: 'navbar' }) },
+  ...(firefox ? {
+    // The ID is how Firefox matches updates to this extension, so it can't change once it's published.
+    browser_specific_settings: { gecko: { id: `coldfreq@${station.hostname}`, strict_min_version: '140.0' } },
+    background: { scripts: ['background.js'] },
+    permissions: ['webRequest', 'webRequestBlocking', 'alarms', 'storage', 'notifications'],
+    host_permissions: [`*://${station.hostname}/*`], // Firefox ignores one with a port
+  } : {
+    background: { service_worker: 'background.js' },
+    permissions: ['declarativeNetRequestWithHostAccess', 'alarms', 'storage'],
+    host_permissions: pages,
+    declarative_net_request: { rule_resources: [{ id: 'station', enabled: true, path: 'rules.json' }] },
+    // Stops a site that opened this tab from swapping it for a fake later.
+    cross_origin_opener_policy: { value: 'same-origin' },
+    content_scripts: [{ matches: pages, js: ['takeover.js'], run_at: 'document_start' }],
+  }),
   content_security_policy: {
     extension_pages: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' ${station.origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   },
 }, null, 2));
-const zip = `dist/coldfreq-${version}.zip`;
-if (store) writeFileSync(at(zip), zipFolder(fileURLToPath(out(''))));
-console.log(`Extension ${version} for ${station.origin} is in ${store ? zip : folder}`);
+const zip = `dist/coldfreq-${firefox ? 'firefox-' : ''}${version}.zip`;
+if (store || firefox) writeFileSync(at(zip), zipFolder(fileURLToPath(out(''))));
+console.log(`Extension ${version} for ${station.origin} is in ${store || firefox ? zip : folder}`);
