@@ -10,7 +10,7 @@ That makes the call sign weaker than the encryption. Finding another key with th
 
 To send, the browser downloads the whole list of public keys and finds the right one itself. If the name isn't on the list, the browser sends filler anyway, so leaving a name off doesn't show the station who you wanted.
 
-The list comes in blocks of up to 1,250 keys. The page keeps them in memory until you close it, so sending again only downloads the blocks that changed, and it always takes all of those. The list holds 20,000 keys, about 24 MB. When it's full, each new key takes the place of a random one, and whoever was dropped is listed again the next time they unlock.
+The list comes in blocks of up to 250 keys. The page keeps them in memory until you close it, so sending again only downloads the blocks that changed, and it always takes all of those. The list holds 20,000 keys, about 24 MB. When it's full, each new key takes the place of a random one, and whoever was dropped is listed again the next time they unlock.
 
 An invite link carries a call sign and its public key after the `#`, which browsers don't send to the server. The page checks that the key belongs to the call sign. With the key in hand, a sender doesn't need the station to list it, unless they've written to that call sign with a [daily key](#daily-keys) before. A short link with only the call sign is there for apps that won't take 1,700 characters. Whatever app the link is shared through can read it, and it can stay in the browser's history.
 
@@ -127,7 +127,7 @@ The station answers these requests:
 |---|---|
 | `GET /api/broadcasts?since=SLOT` | Up to 50 slots after that one, in binary (`src/feed.js`) |
 | `GET /api/keys/index` | 16 bytes for each block of the call sign list, which change when the block does |
-| `GET /api/keys?block=N` | One block, up to 1,250 public keys of 1,216 bytes each |
+| `GET /api/keys?block=N` | One block, up to 250 public keys of 1,216 bytes each |
 | `POST /api/keys` | Adds a public key |
 | `GET /api/days?have=TAG` | Everyone's daily key for today, or 204 if they haven't changed |
 | `POST /api/days/challenge`, `/api/days` | Proves you own a call sign, and hands over its next 30 daily keys |
