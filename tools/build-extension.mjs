@@ -37,6 +37,7 @@ swap('<html lang="en">', `<html lang="en" data-station="${station.origin}">`);
 swap(page.match(/<div><dt>You have to trust this site<\/dt>.*?<\/div>/s)?.[0] ?? 'trust section',
   "<div><dt>You have to trust this extension</dt><dd>The code came with the extension, so the station can't change it. Whoever publishes the extension could still put harmful code in an update.</dd></div>");
 swap(page.match(/<link rel="apple-touch-icon".*?<link rel="manifest"[^>]*>\r?\n/s)?.[0] ?? 'home screen links', ''); // it's already installed
+swap(page.match(/<p class="phone-note">.*?<\/p>\r?\n/s)?.[0] ?? 'phone note', '');
 if (!about) swap(page.match(/<section class="token".*?<\/section>/s)?.[0] ?? 'token section', ''); // it's for visitors to the website
 // The store doesn't allow some kinds of payment, so names are bought on the website. A finished burn can still be claimed here.
 swap('Get or unlock your call sign, and the form shows up here.', "You get one on the website, and it works here too.");
