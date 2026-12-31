@@ -57,7 +57,7 @@ The locks are X-Wing (ML-KEM-768 with X25519) and ChaCha20-Poly1305, from Paul M
 | The words | Yes |
 | Who a message is for | Yes, apart from some [small leaks](docs/how-it-works.md#what-can-still-leak) |
 | Who sent it | Hidden from listeners. The station sees the internet address that sent it, unless you reach it over [Tor](SELF-HOSTING.md#6-tor-onion-service). |
-| Your saved key, contacts and messages | Encrypted in the browser under your passphrase, or your face or fingerprint too if you turn that on |
+| Your saved key, contacts and messages | Encrypted in the browser under your passphrase, and by your device's face, fingerprint or PIN check if you turn that on |
 | Old messages, if your recovery key is stolen | Yes, two to three days after they were sent, if they were locked with a [daily key](docs/how-it-works.md#daily-keys) and you've unlocked since. Send by words isn't. |
 | You, if the server is taken over | **Not on the website.** It could send altered code that copies your key. |
 

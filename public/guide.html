@@ -45,7 +45,7 @@
     <dl>
       <div><dt>Freq</dt><dd>A message sent on ColdFreq. Say <em>freek</em>.</dd></div>
       <div><dt>Call sign</dt><dd>Your address, 20 letters and numbers like <span class="mono">XXXX-XXXX-XXXX-XXXX-XXXX</span>. Give it to people who want to write to you. It's safe to share.</dd></div>
-      <div><dt>Passphrase</dt><dd>You choose this. It unlocks your call sign in this browser, and you type it each time you open the page. Never share it.</dd></div>
+      <div><dt>Passphrase</dt><dd>You choose this. It unlocks your call sign in this browser, and you need it each time you open the page, unless you turn on Face ID or fingerprint. Never share it.</dd></div>
       <div><dt>Recovery key</dt><dd>54 letters and numbers the page gives you. Older ones have 52 and still work. It brings your call sign back if you forget the passphrase or change device. Anyone who has it can pose as you, read what's sent to you from then on, and open old freqs that had no daily key.</dd></div>
       <div><dt>Slot</dt><dd>Every 30 seconds the station sends out five locked packets, or ten when a lot of messages are waiting. That's one slot. Your message waits for a place in one.</dd></div>
     </dl>
@@ -180,11 +180,12 @@
     <h2 id="return">Come back later, or on another device</h2>
     <h3>Same browser</h3>
     <p>Open the page, type your passphrase and press <b>Unlock</b>. The page then checks what you missed. After a full day away that's about 31 MB, and up to twice that if the station was busy, so use Wi-Fi if your data is limited.</p>
-    <p>Before you walk away, press <b>Lock now</b> under <b>Your call sign</b>. The page forgets your key, hides your messages and contacts, and clears anything you were writing. You need your passphrase to open it again, and nothing arrives until you do.</p>
+    <p>Before you walk away, press <b>Lock now</b> under <b>Your call sign</b>. The page forgets your key, hides your messages and contacts, and clears anything you were writing. You have to unlock it to open it again, and nothing arrives until you do.</p>
     <h3>Unlock with your face or a fingerprint</h3>
-    <p>Once you're unlocked, press <b>Use Face ID or fingerprint</b> under <b>Your call sign</b>, then <b>Turn it on</b>. Your device asks twice, the second time to check that it works. From then on you can unlock without typing. Your passphrase still works, so don't throw it away.</p>
-    <p>It's off unless you turn it on, because it makes your device easier to open for someone holding it. The device's PIN or password usually works in place of your face or finger. A ColdFreq entry also shows up in your device's passwords, and may sync to your other devices. It can't open anything without what's saved in this browser.</p>
+    <p>Once you're unlocked, press <b>Use Face ID or fingerprint</b> under <b>Your call sign</b>, then <b>Turn it on</b>. Your device asks twice, the second time to check that it works. From then on you can unlock without typing. Keep your passphrase and your recovery key. If the device loses this, they're the only way back in.</p>
+    <p>It's off unless you turn it on, because it makes your device easier to open for someone holding it. Anyone whose face or finger is set up on it can open your call sign, and the device's PIN or password usually works too. Someone who gets in can read your freqs and copy your recovery key. A ColdFreq entry also shows up in your device's passwords, and may sync to your other devices. It can't open anything without what's saved in this browser.</p>
     <p>If you don't see the button, your browser or device can't do it. The extension doesn't have it yet. A new passphrase turns it off, and you can turn it on again.</p>
+    <p>When you turn it off, delete the ColdFreq entry from your device's passwords too. Otherwise it can still open a copy of this browser's data that someone took earlier.</p>
     <h3>Hear it arrive</h3>
     <p>When a freq for you opens, the page beeps an F in Morse code: dot dot dash dot. It works in another tab too, as long as ColdFreq is open and unlocked. On a phone the page has to be on screen, and silent mode may mute it. To stop it, press <b>Mute the freq sound</b> under <b>Your call sign</b>.</p>
     <p>Anyone near you hears it too, so mute it if you don't want them to know you got something. The station can't tell, because your browser makes the sound itself.</p>

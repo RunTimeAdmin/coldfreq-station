@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import { newSeed } from '../src/crypto.js';
 import { recoveryKey } from '../src/recovery.js';
+import { addPasskey } from '../src/passkey.js';
 import { closeVault, newLock, openVault } from '../src/vault.js';
 import { openPage } from './fake-page.js';
 
@@ -14,7 +15,8 @@ const freshStorage = () => new Map([['ns-vault', JSON.stringify(closeVault(locke
 
 const answerLate = {};
 // A device with passkeys. Each one turns an input into its own secret.
-function device({ secrets = true, cancel = () => false } = {}) {
+const seen = (checked) => ({ authenticatorData: new Uint8Array(37).fill(checked ? 5 : 1, 32, 33).buffer });
+function device({ secrets = true, checked = true, cancel = () => false } = {}) {
   const keys = new Map(), asked = [];
   const results = (id, prf) => ({ prf: { enabled: secrets, ...(secrets && { results: { first: new Uint8Array(createHmac('sha256', keys.get(id)).update(prf.eval.first).digest()).buffer } }) } });
   return { keys, asked, credentials: {
@@ -31,7 +33,7 @@ function device({ secrets = true, cancel = () => false } = {}) {
       if (cancel('get') === 'hang') return new Promise((_, no) => signal.addEventListener('abort', () => no(new Error('AbortError'))));
       if (cancel('get') === 'wait') await new Promise((go) => { answerLate.go = go; });
       if (cancel('get') === true || !keys.has(id)) throw new Error('NotAllowedError');
-      return { getClientExtensionResults: () => results(id, publicKey.extensions.prf) };
+      return { response: seen(checked), getClientExtensionResults: () => results(id, publicKey.extensions.prf) };
     },
   } };
 }
@@ -110,6 +112,18 @@ test('someone who cancels, or a passkey that is gone, changes nothing', async ()
   page.close();
 });
 
+test('an answer that is not 32 real bytes never locks anything', async () => {
+  let first;
+  Object.defineProperty(globalThis, 'navigator', { value: { credentials: { get: async () => ({ response: seen(true), getClientExtensionResults: () => ({ prf: { results: { first } } }) }) } }, configurable: true, writable: true });
+  const ask = (x) => { first = x; return addPasskey({ id: 'aa', input: '00'.repeat(32) }, locked); };
+  for (const bad of [undefined, null, '', 'q83vEjRWeJA=', 32, {}, { 0: 1 }, [1, 2], new ArrayBuffer(0), new ArrayBuffer(4), new ArrayBuffer(32), Array(32).fill('7'), [...randomBytes(31), 256], new Uint8Array(64).map((_, i) => i)]) {
+    assert.equal(await ask(bad), null, String(bad));
+  }
+  assert.ok(await ask(new Uint8Array(randomBytes(32))));
+  assert.ok(await ask(new Uint8Array(randomBytes(32)).buffer));
+  assert.ok(await ask([...randomBytes(32)]), 'the way 1Password sends it');
+});
+
 test('a prompt that hangs does not block the passphrase', async () => {
   const storage = freshStorage();
   let hang = false;
@@ -150,6 +164,7 @@ test('a late answer does not bring back the old call sign after a restore', asyn
   answerLate.go();
   await late;
   assert.equal(page.$('sign').textContent, restored);
+  assert.equal(storage.has('ns-passkey'), false, 'the old one goes with its call sign');
   page.close();
   assert.ok(await openVault('another four word phrase', JSON.parse(storage.get('ns-vault'))));
 });
@@ -174,14 +189,16 @@ test('a full browser says so, and a passkey that keeps failing is dropped', asyn
   page.close();
 });
 
-test('a device that makes no secret is told so, and is not left with a button that fails', async () => {
-  const storage = freshStorage();
-  const page = await open(storage, device({ secrets: false }));
-  await unlock(page);
-  await turnOn(page);
-  assert.match(page.$('sign-note').textContent, /can't unlock ColdFreq that way/);
-  assert.equal(storage.has('ns-passkey'), false);
-  page.close();
+test('a device that makes no secret, or does not check who is there, is told so and changes nothing', async () => {
+  for (const kind of [{ secrets: false }, { checked: false }]) {
+    const storage = freshStorage();
+    const page = await open(storage, device(kind));
+    await unlock(page);
+    await turnOn(page);
+    assert.match(page.$('sign-note').textContent, /can't unlock ColdFreq that way/);
+    assert.equal(storage.has('ns-passkey'), false);
+    page.close();
+  }
 });
 
 test('a new passphrase turns it off, and Delete forgets it', async () => {

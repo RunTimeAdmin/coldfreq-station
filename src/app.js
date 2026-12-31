@@ -924,6 +924,7 @@ $('choose').onsubmit = async (e) => {
     const data = { seed: seedText(pending.seed), inbox: pending.inbox, erased: pending.erased, contacts: [] };
     store.drop('checked'); // so a scan cut short by a reload starts over
     store.set('vault', closeVault(fresh, data));
+    if (!passkeyOn()) store.drop('passkey');
     lock = fresh;
   } catch {
     return note('sign-note', "This browser couldn't save your key, so nothing was changed. Free up some space or memory and try again.");
@@ -1004,6 +1005,7 @@ async function unlock(open, failed, byDevice = false) {
 
 // ---- Face ID or a fingerprint in place of the passphrase, only on the website
 
+const DELETE_ENTRY = "Delete the ColdFreq entry from your device's passwords too, or it can still open an older copy of this browser's data.";
 let canPasskey = false;
 let newPasskey = null; // made, but not proven to work yet
 let checks = 0;        // how often proving it has failed
@@ -1023,7 +1025,7 @@ function drawPasskey() {
 $('passkey').onclick = () => {
   if (passkeyOn()) {
     store.drop('passkey');
-    note('sign-note', "Face ID and fingerprint are off for this call sign. You can delete the ColdFreq entry from your device's passwords too.");
+    note('sign-note', `Face ID and fingerprint are off here. ${DELETE_ENTRY}`);
   } else $('passkey-box').hidden = !$('passkey-box').hidden;
   drawPasskey();
 };
@@ -1043,7 +1045,7 @@ $('passkey-button').onclick = async () => {
     try { store.set('passkey', saved); } catch { return note('sign-note', "This browser is out of space, so that couldn't be saved. Free up some space and try again."); }
     newPasskey = null;
     moveFocus($('passkey'), $('passkey-box'));
-    note('sign-note', 'Done. Next time, unlock with Face ID or your fingerprint. Your passphrase still works, so keep it.');
+    note('sign-note', 'Done. Next time, unlock with Face ID or your fingerprint. Keep your passphrase and your recovery key. If the ColdFreq entry on this device goes away, they are the only way back in.');
   } catch {
     // Some browsers want a fresh press for the second question.
     if (newPasskey && ++checks > 2) newPasskey = null; // deleted from the device, or it never will work
@@ -1085,6 +1087,7 @@ $('restore-file').onsubmit = async (e) => {
     if (store.get('vault') && !confirm(REPLACES)) return note('sign-note', '');
     store.drop('checked'); // so a scan cut short by a reload starts over
     store.set('vault', closeVault(got.lock, got.data));
+    if (!passkeyOn()) store.drop('passkey');
     lock = got.lock;
     ({ erased, contacts } = got.data);
     opened = withGiven(got.data.inbox);
@@ -1183,7 +1186,7 @@ $('change').onsubmit = async (e) => {
     writeVault(fresh); // what's in memory now, so a message that arrived meanwhile is kept
     lock = fresh;
     store.drop('passkey'); // it opens the old one
-    done = `Passphrase changed. Use the new one next time you open this page.${had ? ' Face ID and fingerprint are off now, and you can turn them on again.' : ''}`;
+    done = `Passphrase changed. Use the new one next time you open this page.${had ? ` Face ID and fingerprint are off now, and you can turn them on again. ${DELETE_ENTRY}` : ''}`;
   } catch {
     return note('sign-note', "This browser couldn't save the change, so your old passphrase still works. Free up some space or memory and try again.");
   } finally {
