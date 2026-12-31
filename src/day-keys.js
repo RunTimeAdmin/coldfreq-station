@@ -11,6 +11,7 @@ import { x25519 } from '@noble/curves/ed25519.js';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { DAILY, KEM_SIZE, NONCE, PACKET_SIZE, TEXT_MAX, packBody, readBody } from './crypto.js';
 
 export const DAILY_TEXT_MAX = TEXT_MAX - 3 - 16; // the inner layer's day and tag
@@ -50,6 +51,50 @@ export function readDays(saved) {
 // What the inner layer is locked with. secret is the packet's own, and shared comes from the day's key.
 const innerKey = (secret, shared, dayKey, head) =>
   hmac.create(sha256, secret).update(label('coldfreq-daily-v1')).update(shared).update(dayKey).update(head).digest();
+
+// ---- handing out the public halves
+
+// A page hands over this many days at once, today's first. One at a time would show everyone which days somebody was here.
+export const DAYS_AHEAD = 30;
+export const DAY_KEYS_SIZE = DAYS_AHEAD * 32;
+export const DAY_POST_SIZE = 32 + 32 + 4 + DAY_KEYS_SIZE; // [the challenge's hash][proof][first day u32][keys]
+export const DAY_RECORD = 16 + 32;
+export const dayId = (publicKey) => sha256(publicKey).slice(0, 16);
+
+export function publicDays(days, first) {
+  const keys = new Uint8Array(DAY_KEYS_SIZE);
+  for (let i = 0; i < DAYS_AHEAD; i++) keys.set(dayKey(days, first + i).publicKey, i * 32);
+  return keys;
+}
+
+// Proves they came from the call sign's owner, or anyone could put a key of their own there and make its freqs unreadable.
+// It works like claiming a name, see makeChallenge() in names.js. secret is what the station locked to the permanent key.
+export const daysProof = (secret, sign, first, keys) => hmac(sha256, secret, label(`coldfreq-days-v1|${sign}|${first}|${bytesToHex(sha256(keys))}`));
+
+export function packDayPost(challenge, secretKey, sign, first, keys) {
+  const out = new Uint8Array(DAY_POST_SIZE);
+  out.set(sha256(challenge));
+  out.set(daysProof(kem.decapsulate(challenge, secretKey), sign, first, keys), 32);
+  new DataView(out.buffer).setUint32(64, first);
+  out.set(keys, 68);
+  return out;
+}
+export const readDayPost = (body) => ({ id: bytesToHex(body.subarray(0, 32)), proof: body.subarray(32, 64), first: new DataView(body.buffer, body.byteOffset).getUint32(64), keys: body.subarray(68) });
+
+// What senders download: [tag 16][day u32], then [dayId][that day's key] for everyone who has one, sorted by dayId.
+// Everybody gets all of it, so the station isn't told who anyone is writing to.
+export function packDayTable(day, entries) {
+  const out = new Uint8Array(20 + entries.length * DAY_RECORD);
+  new DataView(out.buffer).setUint32(16, day);
+  entries.forEach(({ who, key }, i) => {
+    out.set(who, 20 + i * DAY_RECORD);
+    out.set(key, 36 + i * DAY_RECORD);
+  });
+  out.set(sha256(out.subarray(16)).subarray(0, 16));
+  return out;
+}
+
+// ---- locking and opening
 
 // Throws if the day's key is one that would make the secret guessable.
 export function sealDaily(publicKey, dayKey, day, text, makeProof, makeSigner) {

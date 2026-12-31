@@ -1,5 +1,5 @@
 import * as c from './crypto.js';
-import { DAYS_KEPT, dayAt, moveDays, openDaily, packDays, readDays, startDays } from './day-keys.js';
+import { DAYS_KEPT, dayAt, moveDays, openDaily, packDayPost, packDays, publicDays, readDays, startDays } from './day-keys.js';
 import { qrCode } from './qr.js';
 import { DEFAULT_POW_BITS, POW_BITS_MAX, powEpochAt, solvePow } from './pow.js';
 import { FEED_MAX, readBytes, readFeed } from './feed.js';
@@ -12,7 +12,7 @@ import { TWO_PERSON_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoP
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { checkSigner, claimedSigner, makeSigner } from './signer.js';
 import { newWords, readWords, wordKeys } from './words.js';
-import { TABLE_MAX, cleanName, readTable } from './names.js';
+import { CHALLENGE_SIZE, TABLE_MAX, cleanName, readTable } from './names.js';
 import { startNames } from './names-view.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
 import { BACKUP_MAX, makeBackup, openBackup } from './backup.js';
@@ -27,6 +27,8 @@ const KEY_BLOCK_BYTES = 2e6;
 const KEY_BLOCKS_MAX = 40;
 const CLOCK_SLACK = 5 * 60_000;
 const NAMES_EVERY = 10 * 60_000;
+const DAYS_EVERY = 12 * 3600_000;
+const DAYS_RETRY = 10 * 60_000;
 // Holds the locked vault and the last slot checked. Nothing readable goes in here.
 const store = {
   get: (k) => { try { return JSON.parse(localStorage.getItem(`ns-${k}`)); } catch { return null; } },
@@ -40,6 +42,10 @@ let powBits = DEFAULT_POW_BITS;
 let last = 0;          // newest slot downloaded
 let me = null;         // { seed, publicKey, secretKey, sign }
 let days = null;       // what our daily keys come from, see day-keys.js
+let daysSaved = false; // or a reload would lose the keys we handed out
+let listed = false;    // the station has our call sign, and only takes daily keys for one it has
+let daysAt = 0;        // when to hand them out next, by performance.now()
+let handing = null;    // listing our call sign and handing over daily keys, while that's going on
 let needDay = [];      // freqs for us that still have to be opened with a daily key
 let lock = null;       // from vault.js, in memory only
 let pending = null;    // { seed, inbox, erased, contacts } waiting for a passphrase
@@ -108,6 +114,25 @@ async function fetchFeed(since) {
   const res = await call(`/api/broadcasts?since=${since}`);
   if (!res.ok) throw new Error('feed');
   return readFeed(await readBytes(res, FEED_MAX));
+}
+
+// Hands the station the public halves of our daily keys, so senders can use them. Every unlock does this, so the last browser to unlock
+// is the one that gets them, and a page left open does it again before they run out. Never because of a message, like updateNames().
+async function publishDays() {
+  // If our clock is days off, we'd be handing out the wrong days. Senders then lock to the permanent key alone.
+  const first = dayAt(now() * 1000);
+  if (!listed || !days || !daysSaved || performance.now() < daysAt || days.day > first || Math.abs(first - dayAt(Date.now())) > 1) return;
+  daysAt = performance.now() + DAYS_RETRY;
+  const self = me;
+  const keys = publicDays(days, first);
+  try {
+    const asked = await call('/api/days/challenge', { method: 'POST', body: self.publicKey });
+    if (!asked.ok) return;
+    const challenge = await readBytes(asked, CHALLENGE_SIZE);
+    if (me !== self || challenge.length !== CHALLENGE_SIZE) return;
+    const res = await call('/api/days', { method: 'POST', body: packDayPost(challenge, self.secretKey, self.sign, first, keys) });
+    if (res.ok) daysAt = performance.now() + DAYS_EVERY;
+  } catch { /* tried again later */ }
 }
 
 // On a timer, never because of a message, or the station would learn that one had come.
@@ -289,6 +314,7 @@ async function update() {
   if (loading || performance.now() < retryAt) return;
   loading = true;
   const asked = updateNames();
+  handing = Promise.all([handing, publishDays()]);
   if (me && !names) await asked; // the proofs need the table. Otherwise a slow reply must not hold up the broadcasts.
   let rested = performance.now();
   try {
@@ -330,6 +356,8 @@ async function update() {
   } catch {
     lost = true;
   }
+  // Each of these requests waits for the last one's reply, so a bad station could hold a reply back and time us with it, see below.
+  for (let done; done !== handing;) await (done = handing);
   retryAt = performance.now() + (lost ? 5000 : 1000);
   // Drawing the inbox and saving it take longer when there's a new message. Do them once the requests are done and the next one has its time,
   // or a bad station could send one packet and tell from our next request whether it was ours.
@@ -759,9 +787,9 @@ function turnDay() {
   if (!me) return;
   const today = dayAt(Math.min(Date.now(), now() * 1000));
   const next = moveDays(days ?? startDays(today - DAYS_KEPT), today);
-  if (next === days) return;
+  if (next === days && daysSaved) return;
   days = next;
-  saveVault();
+  daysSaved = saveVault();
 }
 
 function useSeed(seed, saved) {
@@ -769,6 +797,9 @@ function useSeed(seed, saved) {
   me = { seed, ...keys, sign: c.callSign(keys.publicKey) };
   setWorkerKey(me.secretKey);
   days = readDays(saved);
+  daysSaved = Boolean(days);
+  daysAt = 0;
+  listed = false;
   handed = 0;
   navigator.locks?.request(UNLOCKED, () => new Promise(() => {})); // the background check leaves alerts to us while we hold this
   show('has-sign');
@@ -781,9 +812,18 @@ function useSeed(seed, saved) {
 }
 
 // Each unlock does this again, which puts us back if a full list dropped us.
-async function register() {
+function register() {
+  const done = listUs();
+  // Now, for someone who only looks in for a moment. A new call sign has no daily keys until the first broadcasts are in.
+  handing = Promise.all([handing, done.then(publishDays)]);
+  return done;
+}
+
+async function listUs() {
+  const self = me;
   try {
-    const { status } = await call('/api/keys', { method: 'POST', body: me.publicKey });
+    const { status } = await call('/api/keys', { method: 'POST', body: self.publicKey });
+    if (status === 204 && me === self) listed = true;
     if (status === 429) {
       note('sign-note', "Too many call signs were made from your network, so yours isn't on the station's list. Only people with your full invite link, or who have written to you before, can reach you. Your call sign is saved. Open this page again in an hour or two.");
       return false;
@@ -1008,6 +1048,7 @@ function dropKeys() {
   me?.seed?.fill(0);
   lock?.key?.fill(0);
   days?.state.fill(0);
+  listed = false;
   me = lock = days = null; // a scan still running must not save anything again
   setWorkerKey(null);
   stopWorkers();

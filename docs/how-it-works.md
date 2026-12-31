@@ -14,6 +14,18 @@ The list comes in blocks of up to 1,250 keys. The page keeps them in memory unti
 
 An invite link carries a call sign and its public key after the `#`, which browsers don't send to the server. The page checks that the key belongs to the call sign. With the key in hand, a sender doesn't need the station to list it. A short link with only the call sign is there for apps that won't take 1,700 characters. Whatever app the link is shared through can read it, and it can stay in the browser's history.
 
+## Daily keys
+
+This part isn't finished. Browsers make daily keys and hand them out, but nobody's page locks freqs with them yet.
+
+One permanent key opens every freq sent to a call sign, old ones too. So the browser also makes a key for each day (X25519). It starts from a random number, and each day's secret comes from the one before, so an old one can't be worked out again. Two days after a day ends, that day's secret is deleted, or the next time you unlock if the page isn't open then. A backup file leaves them out.
+
+When you unlock, the browser gives the station the public halves for the next 30 days, all at once. One a day would show everyone which days you were here. It proves the call sign is yours the way claiming a name does: the station locks a fresh secret to your public key, and the browser answers with an HMAC, made from that secret, over the call sign, the days and the keys. A page left open does this again every 12 hours, so if you change networks in between, the station can tie the new address to your call sign. If two browsers have the same call sign, the last one to do it is the one whose keys count.
+
+`GET /api/days` gives everyone the whole table for today: 16 bytes of each public key's SHA-256 hash and that day's key. Keys for later days stay on the station. The table does show some things. If you stay away for a month, your entry goes, so anyone who keeps copies can tell about when you last unlocked. If you move to another browser, your key changes in the middle of a run.
+
+The station could hand out a false daily key. That wouldn't let it read a freq, because the permanent key is needed as well.
+
 ## Packets
 
 Every packet is 2,138 bytes, whatever is in it:
@@ -111,6 +123,8 @@ The station answers these requests:
 | `GET /api/keys/index` | 16 bytes for each block of the call sign list, which change when the block does |
 | `GET /api/keys?block=N` | One block, up to 1,250 public keys of 1,216 bytes each |
 | `POST /api/keys` | Adds a public key |
+| `GET /api/days?have=TAG` | Today's daily keys, or 204 if they haven't changed |
+| `POST /api/days/challenge`, `/api/days` | Proves you own a call sign, and hands over its next 30 daily keys |
 | `POST /api/send` | Queues one packet, with its proof of work in `X-ColdFreq-PoW` |
 | `GET /api/names?have=TAG` | The vanity name table, or 204 if it hasn't changed |
 | `POST /api/names/status`, `order` | How a payment is going, and an amount to burn |
@@ -125,6 +139,7 @@ The station answers these requests:
 |---|---|
 | `server.js`, `limits.js` | The station: broadcasts, key list, web requests, limits |
 | `src/crypto.js` | Packet format, call signs, locking and opening |
+| `src/day-keys.js` | Daily keys |
 | `src/codeword.js`, `src/twoperson.js`, `src/words.js` | Code-word proofs, split messages, freqs locked to five words |
 | `names.js`, `burns.js`, `finish-burns.js`, `src/names.js`, `src/signer.js` | Vanity names, the burn and price reader, finishing burns, signed messages |
 | `src/vault.js`, `src/pow.js`, `src/feed.js` | Saved data, proof of work, the format slots travel in |
