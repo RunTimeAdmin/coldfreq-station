@@ -209,6 +209,13 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   assert.equal(await post('/api/send', c.decoy(), null), 403);
   assert.equal(await post('/api/send', c.decoy(), `chrome-extension://${'a'.repeat(32)}`), 403, 'only our own extension');
   assert.equal(await post('/api/send', new Uint8Array(10), 'chrome-extension://afjjdciciammnefpenoomhkgakecphob'), 400, 'ours gets past the origin check');
+  const marked = (headers) => fetch(`${base}/api/send`, { method: 'POST', body: new Uint8Array(10), headers: { 'x-coldfreq': '1', ...headers } }).then((r) => r.status);
+  assert.equal(await marked({}), 400, 'the Firefox extension gets past the origin check');
+  for (const origin of ['https://evil.example', 'null', '', `moz-extension://${crypto.randomUUID()}`]) assert.equal(await marked({ origin }), 403, `the mark doesn't help ${origin || 'an empty origin'}`);
+  assert.equal(await marked({ 'x-coldfreq': '' }), 403);
+  assert.equal(await marked({ 'sec-fetch-site': 'cross-site' }), 403);
+  const ask = await fetch(`${base}/api/send`, { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-coldfreq' } });
+  assert.deepEqual([...ask.headers.keys()].filter((h) => h.startsWith('access-control')), [], 'no other site may send the mark');
   assert.equal(await post('/api/send', new Uint8Array(10)), 400);
   assert.equal(await post('/api/keys', new Uint8Array(c.PUBLIC_KEY_SIZE).fill(255)), 400);
   assert.equal(await post('/api/keys', ann.publicKey), 204);
