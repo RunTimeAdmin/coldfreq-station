@@ -571,6 +571,10 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
         const { id, title, brief, stages } = ex;
         return reply(200, JSON.stringify({ id, title, brief, stages, roster: station.roster(id) }), 'application/json');
       }
+      if (url.pathname === '/.well-known/security.txt') {
+        const until = new Date(Date.now() + 180 * 86_400_000).toISOString();
+        return reply(200, `Contact: https://github.com/RunTimeAdmin/coldfreq-station/security/advisories/new\nExpires: ${until}\nPreferred-Languages: en\n`, TYPES.txt);
+      }
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       const type = TYPES[file.split('.').pop()];
       const page = file === '404.html' ? null : pages.get(file);
