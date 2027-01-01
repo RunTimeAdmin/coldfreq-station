@@ -934,7 +934,6 @@ button.rocker:hover { border-color: var(--amber); }
   color: var(--amber);
   margin: 0 0 .45rem;
 }
-#sign-title { scroll-margin-top: 7.5rem; } /* clear of the bar at the top */
 #sign-title:focus, #lock-words:focus { outline: 2px solid transparent; }
 #lock-words {
   font-size: 1.25rem;
@@ -1080,6 +1079,7 @@ button.rocker:hover { border-color: var(--amber); }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1.25rem;
+  margin: 0 0 2rem;
 }
 
 .panel {
@@ -1228,7 +1228,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .35rem 
 main.direct > :not(.desk), main.direct .desk > :first-child, main.direct :is(#contacts-box, #code-box, #save-row, #to-label, #to-row, #two-person-row, label[for="by-words"]) { display: none; }
 main.direct .desk { display: block; max-width: 40rem; margin-inline: auto; }
 #direct-all { margin-top: 1rem; }
-#send-title { scroll-margin-top: 12rem; } /* clear of the top bar, which is tall on a phone */
+#send-title, #sign-title, #puzzle { scroll-margin-top: 12rem; } /* clear of the top bar, which is tall on a phone */
 #direct { margin-bottom: 1.2rem; }
 #direct p { margin-bottom: .7rem; }
 #qr-box { margin-top: 1rem; }

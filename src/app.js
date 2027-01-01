@@ -376,7 +376,7 @@ async function update() {
   saveProgress();
   handOver();
   loading = false;
-  if (justLocked) $('locked').scrollIntoView({ block: 'center' }); // after the daily lock and exercise, which push it down
+  if (justLocked) $('locked').scrollIntoView({ block: 'center' });
   justLocked = false;
 }
 

@@ -216,84 +216,6 @@
     <ul id="inbox" aria-live="polite"></ul>
   </section>
 
-  <section id="puzzle" class="puzzle" aria-labelledby="lock-title" hidden>
-    <div class="puzzle-info">
-      <div class="panel-head">
-        <h2 id="lock-title">Today's lock</h2>
-        <span class="badge mono">DAILY CIPHER · 00:00 UTC</span>
-      </div>
-      <p>Everyone gets the same lock and a new one goes up at 00:00 UTC. It opens with five digits, and none of them repeats.</p>
-      <h3 id="clues-title">These codes failed</h3>
-      <ul id="clues" aria-labelledby="clues-title"></ul>
-      <div class="scratch-wrap">
-        <span class="scratch-lbl mono">SCRATCHPAD · TAP TO CROSS OUT</span>
-        <div id="scratchpad" class="scratchpad mono" role="group" aria-label="Eliminate digits"></div>
-      </div>
-      <p class="legend">In place means the right digit on the right ring. Misplaced means the lock has that digit on another ring.</p>
-    </div>
-    <div class="puzzle-stage">
-      <div id="lock" class="lock flat">
-        <canvas id="lock-canvas" aria-hidden="true"></canvas>
-        <div id="rings" role="group" aria-label="The lock's five rings"></div>
-      </div>
-      <form id="lock-form">
-        <button class="primary" type="submit">Try it</button>
-        <p>Drag a ring, or tap the number above or below. Arrow and number keys work too.</p>
-      </form>
-      <div id="lock-prize" hidden>
-        <p id="lock-meta" class="lock-meta mono"></p>
-        <p id="lock-words" tabindex="-1"></p>
-        <button id="lock-copy" type="button">Copy share card</button>
-      </div>
-      <p id="lock-note" class="note" role="status"></p>
-      <button id="lock-new" type="button" hidden>Get the new lock</button>
-      <div id="lock-review" class="row" hidden>
-        <button id="lock-back" type="button">Back</button>
-        <button id="lock-next" type="button">Next</button>
-        <span id="lock-status" class="mono"></span>
-      </div>
-    </div>
-  </section>
-
-  <section id="exercise" class="exercise" aria-labelledby="ex-title" hidden>
-    <div class="ex-main">
-      <div class="panel-head">
-        <h2 id="ex-title">Weekly Command Exercise</h2>
-        <span class="badge mono">3-STAGE DRILL</span>
-      </div>
-      <p id="ex-brief" class="ex-brief"></p>
-      <ol id="ex-steps" class="ex-steps"></ol>
-      <form id="ex-form" class="ex-form">
-        <label for="ex-answer">Enter stage authenticator</label>
-        <div class="with-button">
-          <input id="ex-answer" class="mono" autocomplete="off" spellcheck="false" maxlength="40" placeholder="CODEWORD OR DIGITS" required>
-          <button class="primary" type="submit">Authenticate</button>
-        </div>
-      </form>
-      <div id="ex-cleared" class="ex-cleared" hidden>
-        <p id="ex-final-msg" class="ex-final-msg"></p>
-        <form id="ex-roster-form" class="ex-roster-form">
-          <label for="ex-handle">Log disposable operator handle (never your private call sign)</label>
-          <div class="with-button">
-            <input id="ex-handle" class="mono" autocomplete="off" spellcheck="false" maxlength="24" placeholder="e.g. WATCH-07" required>
-            <button id="ex-roster-btn" class="primary" type="submit">Log to roster</button>
-          </div>
-        </form>
-        <button id="ex-copy" type="button">Copy exercise share card</button>
-      </div>
-      <p id="ex-note" class="note" role="status"></p>
-      <button id="ex-new" type="button" hidden>Get the new exercise</button>
-    </div>
-    <aside class="ex-aside">
-      <div class="panel-head">
-        <h3>Public Operator Roster</h3>
-        <span class="badge mono">DISPOSABLE HANDLES</span>
-      </div>
-      <p id="record-summary" class="record-summary mono">AIRMAN (E-2) · 0 LOCKS · 0 EXERCISES · STREAK 0</p>
-      <ol id="ex-roster" class="ex-roster"></ol>
-    </aside>
-  </section>
-
   <div class="desk">
     <section class="panel" aria-labelledby="sign-title">
       <div class="panel-head">
@@ -537,6 +459,84 @@
       <button id="direct-all" type="button" hidden>See the whole site</button>
     </section>
   </div>
+
+  <section id="puzzle" class="puzzle" aria-labelledby="lock-title" hidden>
+    <div class="puzzle-info">
+      <div class="panel-head">
+        <h2 id="lock-title">Today's lock</h2>
+        <span class="badge mono">DAILY CIPHER · 00:00 UTC</span>
+      </div>
+      <p>Everyone gets the same lock and a new one goes up at 00:00 UTC. It opens with five digits, and none of them repeats.</p>
+      <h3 id="clues-title">These codes failed</h3>
+      <ul id="clues" aria-labelledby="clues-title"></ul>
+      <div class="scratch-wrap">
+        <span class="scratch-lbl mono">SCRATCHPAD · TAP TO CROSS OUT</span>
+        <div id="scratchpad" class="scratchpad mono" role="group" aria-label="Eliminate digits"></div>
+      </div>
+      <p class="legend">In place means the right digit on the right ring. Misplaced means the lock has that digit on another ring.</p>
+    </div>
+    <div class="puzzle-stage">
+      <div id="lock" class="lock flat">
+        <canvas id="lock-canvas" aria-hidden="true"></canvas>
+        <div id="rings" role="group" aria-label="The lock's five rings"></div>
+      </div>
+      <form id="lock-form">
+        <button class="primary" type="submit">Try it</button>
+        <p>Drag a ring, or tap the number above or below. Arrow and number keys work too.</p>
+      </form>
+      <div id="lock-prize" hidden>
+        <p id="lock-meta" class="lock-meta mono"></p>
+        <p id="lock-words" tabindex="-1"></p>
+        <button id="lock-copy" type="button">Copy share card</button>
+      </div>
+      <p id="lock-note" class="note" role="status"></p>
+      <button id="lock-new" type="button" hidden>Get the new lock</button>
+      <div id="lock-review" class="row" hidden>
+        <button id="lock-back" type="button">Back</button>
+        <button id="lock-next" type="button">Next</button>
+        <span id="lock-status" class="mono"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="exercise" class="exercise" aria-labelledby="ex-title" hidden>
+    <div class="ex-main">
+      <div class="panel-head">
+        <h2 id="ex-title">Weekly Command Exercise</h2>
+        <span class="badge mono">3-STAGE DRILL</span>
+      </div>
+      <p id="ex-brief" class="ex-brief"></p>
+      <ol id="ex-steps" class="ex-steps"></ol>
+      <form id="ex-form" class="ex-form">
+        <label for="ex-answer">Enter stage authenticator</label>
+        <div class="with-button">
+          <input id="ex-answer" class="mono" autocomplete="off" spellcheck="false" maxlength="40" placeholder="CODEWORD OR DIGITS" required>
+          <button class="primary" type="submit">Authenticate</button>
+        </div>
+      </form>
+      <div id="ex-cleared" class="ex-cleared" hidden>
+        <p id="ex-final-msg" class="ex-final-msg"></p>
+        <form id="ex-roster-form" class="ex-roster-form">
+          <label for="ex-handle">Log disposable operator handle (never your private call sign)</label>
+          <div class="with-button">
+            <input id="ex-handle" class="mono" autocomplete="off" spellcheck="false" maxlength="24" placeholder="e.g. WATCH-07" required>
+            <button id="ex-roster-btn" class="primary" type="submit">Log to roster</button>
+          </div>
+        </form>
+        <button id="ex-copy" type="button">Copy exercise share card</button>
+      </div>
+      <p id="ex-note" class="note" role="status"></p>
+      <button id="ex-new" type="button" hidden>Get the new exercise</button>
+    </div>
+    <aside class="ex-aside">
+      <div class="panel-head">
+        <h3>Public Operator Roster</h3>
+        <span class="badge mono">DISPOSABLE HANDLES</span>
+      </div>
+      <p id="record-summary" class="record-summary mono">AIRMAN (E-2) · 0 LOCKS · 0 EXERCISES · STREAK 0</p>
+      <ol id="ex-roster" class="ex-roster"></ol>
+    </aside>
+  </section>
 
   <section class="log" aria-labelledby="log-title">
     <div class="section-head">
