@@ -328,13 +328,14 @@ test('a class of 30 behind one address can all sign up and send', async (t) => {
   }
 });
 
-test('told to stop, the server finishes the reply it is sending and then closes everything', async () => {
+test('told to stop, the server finishes the reply it is sending and then closes everything', async (t) => {
   const child = spawn(process.execPath, ['--input-type=module', '-e', `
     import http from 'node:http';
     import { closeOnSignal } from ${JSON.stringify(new URL('../server.js', import.meta.url).href)};
     const server = http.createServer((req, res) => { process.emit('SIGTERM'); setTimeout(() => res.end('all of it'), 300); });
     closeOnSignal(server, () => console.log('closed'));
-    server.listen(0, '127.0.0.1', () => console.log(server.address().port));`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    server.listen(0, '127.0.0.1', () => console.log(String(server.address().port)));`], { stdio: ['ignore', 'pipe', 'ignore'] }); // a bare number is printed in color in some terminals
+  t.after(() => child.kill());
   let said = '';
   child.stdout.on('data', (d) => { said += d; });
   const exit = once(child, 'exit');
