@@ -9,6 +9,7 @@ const WHY = {
   taken: 'That name is taken, or looks too much like one that is. Try another.',
   blocked: "That name isn't available. Try another.",
   named: 'This call sign already has a name.',
+  late: 'Your last amount ran out a few minutes ago. Press the button again in ten minutes. If you already sent it, your burn should show up then, so don\'t send another.',
   unpaid: "The station hasn't seen your burn yet.",
   full: "Every name this station has room for is taken. Your burn still counts if that changes.",
 };
