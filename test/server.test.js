@@ -204,6 +204,9 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const contact = await fetch(`${base}/.well-known/security.txt`);
+  assert.match(contact.headers.get('content-type'), /^text\/plain/);
+  assert.ok(Date.parse((await contact.text()).match(/^Contact: https:.+\nExpires: (.+)$/m)[1]) > Date.now());
   const post = (path, body, origin = base) => fetch(base + path, { method: 'POST', body, headers: origin ? { origin } : {} }).then((r) => r.status);
   assert.equal(await post('/api/send', c.decoy(), 'https://evil.example'), 403);
   assert.equal(await post('/api/send', c.decoy(), null), 403);
