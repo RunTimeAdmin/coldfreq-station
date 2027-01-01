@@ -1074,7 +1074,10 @@ $('forgot').onclick = () => { show('no-sign'); $('make').hidden = true; $('have-
 $('restore').onsubmit = (e) => {
   e.preventDefault();
   const typed = readRecoveryKey($('seed').value);
-  if (!typed) return note('sign-note', "That recovery key has a typo, or part of it is missing. Check it and try again.");
+  if (!typed) {
+    note('sign-note', "That recovery key has a typo, or part of it is missing. Check it and try again.");
+    return $('sign-note').scrollIntoView({ block: 'nearest' }); // the backup file form is in between
+  }
   const { seed, checked } = typed;
   $('seed').value = '';
   // Look through everything the station still has.
