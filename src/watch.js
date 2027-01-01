@@ -26,12 +26,13 @@ let busy = false;
 export async function check(station, show = showHere) {
   if (busy) return;
   busy = true;
+  let secretKey;
   try {
     const { key, at } = await chrome.storage.session.get(['key', 'at']);
     if (!key || Notification.permission !== 'granted') return await stopWatch();
     if (await pageUnlocked()) return;
     let { since, found } = at;
-    const secretKey = unhex(key);
+    secretKey = unhex(key);
     // Every packet gets downloaded and tried, and a find changes nothing until the requests are done,
     // or the station could tell from the next one whose broadcast it was.
     for (let tries = 0; tries < 60; tries++) { // a whole day takes about 25
@@ -50,13 +51,13 @@ export async function check(station, show = showHere) {
       await chrome.storage.session.set({ at: { since, found } });
       if (since === before || since >= latest) break;
     }
-    secretKey.fill(0);
     if (!found || !await watching() || await pageUnlocked()) return;
     // No icon, image or sound here either, for the reason given in app.js.
     await show('ColdFreq', { body: "You've got a freq. Open ColdFreq to read it.", tag: 'coldfreq', renotify: true });
     await chrome.storage.session.set({ at: { since, found: false } });
   } catch { /* offline, or a bad reply. The next check starts from the same place */
   } finally {
+    secretKey?.fill(0);
     busy = false;
   }
 }
