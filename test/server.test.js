@@ -204,6 +204,7 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
+  assert.match((await fetch(base)).headers.get('permissions-policy'), /camera=\(\), microphone=\(\)/);
   const post = (path, body, origin = base) => fetch(base + path, { method: 'POST', body, headers: origin ? { origin } : {} }).then((r) => r.status);
   assert.equal(await post('/api/send', c.decoy(), 'https://evil.example'), 403);
   assert.equal(await post('/api/send', c.decoy(), null), 403);
