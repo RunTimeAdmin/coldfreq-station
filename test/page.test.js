@@ -59,6 +59,40 @@ test('closing the page during a catch-up does not show which packet was ours', a
   }
 });
 
+test('after a worker fails the page does the work itself, then tries new ones, which get the key', async (t) => {
+  const storage = browser();
+  const { away } = storage;
+  const real = performance.now.bind(performance);
+  let ahead = 0, made = 0, opened = 0;
+  t.mock.method(performance, 'now', () => real() + ahead);
+  class FakeWorker {
+    constructor() { made++; }
+    terminate() {}
+    postMessage(data) {
+      if (data.type === 'key') this.key = data.secretKey.slice();
+      if (data.type !== 'open') return;
+      if (!ahead) return void setTimeout(() => this.onerror()); // all of them, one after another
+      assert.ok(this.key, 'it was started with the key');
+      opened++;
+      setTimeout(() => this.onmessage({ data: { id: data.id, results: data.packets.map((p) => c.open(this.key, p)) } }));
+    }
+  }
+  let before;
+  const page = await openPage(storage, ({ path, since }) => {
+    if (path !== '/api/broadcasts') return { status: 204 };
+    if (since < away || since >= slotNow()) return { body: new Uint8Array(0) };
+    if (since === away + 4) { before = made; ahead = 61_000; }
+    return { body: packSlot(since >= away + 8 ? slotNow() : since + 1, [[2, 7].includes(since + 1 - away) ? c.seal(me.publicKey, `hi ${since + 1 - away}`) : c.decoy(), c.decoy()]) };
+  }, undefined, FakeWorker);
+  await unlock(page);
+  await until(() => Number(storage.get('ns-checked')) > away + 8);
+  page.close();
+  assert.ok(before > 0 && made === 2 * before, 'none were started during the pause, and a full set after it');
+  assert.ok(opened > 0);
+  const { data } = await openVault(PASS, JSON.parse(storage.get('ns-vault')));
+  assert.deepEqual(data.inbox.map((m) => m.text).sort(), ['hi 2', 'hi 7']);
+});
+
 test('a finished catch-up keeps the message and is not repeated', async () => {
   const storage = browser();
   const { away } = storage;
