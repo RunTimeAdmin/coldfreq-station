@@ -61,6 +61,7 @@ let names = null;      // the station's vanity names, from readTable(), or null 
 let namesAt = 0;       // when to ask for them again, by performance.now()
 let contacts = [];     // [{ name, sign, code, key, nick, daily }], where code is a key made from a code word, key is their public key, nick is their vanity name and daily says they've had a daily key, all optional
 let erased = []; // [{ slot, id }], kept for good. Anyone who recorded a broadcast can send it again after the station forgets it.
+let blocked = []; // [{ sign, name, since }]. What they sent before that slot stays until it's erased.
 let erasedIds = new Set(), erasedFrom = erased; // the same ids, for looking up
 let onAir = null;      // { slot, groups, mine, silent, raw, count }, where mine means the one read aloud and silent means another in the same slot
 let listening = false;
@@ -95,7 +96,7 @@ async function call(path, options) {
   return res;
 }
 
-const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts, ...(days && { days: packDays(days) }) });
+const vaultData = () => ({ seed: seedText(me.seed), inbox: opened.filter((m) => !m.demo), erased, contacts, ...(blocked.length && { blocked }), ...(days && { days: packDays(days) }) });
 const writeVault = (using) => store.set('vault', closeVault(using, vaultData()));
 
 const NO_SPACE = "This browser is out of space, so new messages aren't being saved. Erase some to make room.";
@@ -375,6 +376,7 @@ async function update() {
   if (!lost) turnDay();
   openDays();
   checkSigners();
+  dropBlocked();
   drawInbox();
   if (given && !given.id && !lost && rescan === null) note('given-note', GIVEN_NOT_YET);
   if (found && me) found = !saveVault();
@@ -484,6 +486,55 @@ function drawLog() {
     const time = Object.assign(document.createElement('time'), { textContent: clockTime(slot) });
     li.append(time, Object.assign(document.createElement('span'), { className: 'mono', textContent: r.groups.join('  ') }));
     if (r.mine || r.silent) li.append(Object.assign(document.createElement('span'), { className: 'yours', textContent: r.mine ? 'For you' : 'A silent one was for you' }));
+    return li;
+  }));
+}
+
+// ---- blocking. It only works on a freq that proves who sent it, since nobody can tell about the rest.
+
+const blockOf = (m) => blocked.find((x) => x.sign === (m.from ?? m.by));
+const isBlocked = (m) => m.slot > (blockOf(m)?.since ?? Infinity);
+
+// Only once the requests are done, like the drawing, or the station could tell that one from a blocked sender had come.
+function dropBlocked() {
+  const gone = opened.filter(isBlocked);
+  if (!gone.length) return;
+  erased = [...erased, ...gone.map(({ slot, id }) => ({ slot, id }))];
+  opened = opened.filter((m) => !gone.includes(m));
+  for (const { id } of gone) unseen.delete(id);
+  found = true; // so it's saved
+}
+
+function setBlocked(next) {
+  const before = blocked;
+  blocked = next;
+  if (!saveVault()) blocked = before;
+  drawInbox();
+}
+
+function blockButton(m) {
+  const sign = m.from ?? m.by;
+  const on = blockOf(m);
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: on ? 'Unblock' : 'Block' });
+  button.onclick = () => {
+    if (on) return setBlocked(blocked.filter((x) => x.sign !== sign));
+    const name = contacts.find((x) => x.sign === sign)?.name ?? m.nick ?? sign;
+    if (confirm(`Block ${name}? New freqs that prove they're from this call sign get erased as they arrive, and you can't get those back. The ones you have stay. They can still write to you without proving who they are.`)) setBlocked([...blocked, { sign, name, since: slotNow() }]);
+  };
+  return button;
+}
+
+let blockedDrawn = null;
+function drawBlocked() {
+  if (blockedDrawn === blocked) return;
+  blockedDrawn = blocked;
+  $('blocked-box').hidden = !blocked.length;
+  $('blocked').replaceChildren(...blocked.map(({ sign, name }) => {
+    const li = document.createElement('li');
+    const undo = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Unblock' });
+    undo.setAttribute('aria-label', `Unblock ${name}`);
+    undo.onclick = () => { setBlocked(blocked.filter((x) => x.sign !== sign)); $('settings-title').focus(); };
+    li.append(Object.assign(document.createElement('span'), { textContent: name === sign ? sign : `${name}, ${sign}` }), undo);
     return li;
   }));
 }
@@ -655,7 +706,8 @@ $('alerts').onclick = async () => {
 
 function drawInbox() {
   const active = document.activeElement; // read before anything is hidden, which would lose it
-  const show = opened.filter((m) => !held(m.slot));
+  drawBlocked();
+  const show = opened.filter((m) => !held(m.slot) && !isBlocked(m));
   const quiet = onlyKnown ? show.filter((m) => !isKnown(m)) : [];
   const loud = show.filter((m) => !quiet.includes(m));
   shown = loud.map((m) => m.id);
@@ -671,7 +723,7 @@ function drawInbox() {
   $('unknown-title').textContent = `Unknown senders (${quiet.length})`;
   $('erase-unknown').hidden = quiet.length < 2;
   $('inbox-section').hidden = !show.length;
-  const signature = JSON.stringify([loud, quiet].map((list) => list.map((m) => [m.id, senderOf(m)])).concat([[...unlockedDrops.keys()]]));
+  const signature = JSON.stringify([loud, quiet].map((list) => list.map((m) => [m.id, senderOf(m), Boolean(blockOf(m))])).concat([[...unlockedDrops.keys()]]));
   if (signature === inboxDrawn) return;
   inboxDrawn = signature;
   const typing = captureInboxTyping();
@@ -762,13 +814,15 @@ function drawInbox() {
     } else {
       bodyEl = Object.assign(document.createElement('p'), { className: 'words', textContent: m.text });
     }
+    const actions = Object.assign(document.createElement('div'), { className: 'actions' });
+    actions.append(erase, ...(me && (m.from ?? m.by ?? me.sign) !== me.sign ? [blockButton(m)] : []));
     const answer = m.words && ANSWER.exec(m.text)?.[1];
     li.append(
       // Above the words, which get their own box so they can't pass for another entry.
       Object.assign(document.createElement('p'), { className: m.from || (m.by && !(m.nick && otherContact(m.nick, m.by))) ? 'from proven' : 'from', textContent: senderOf(m) }),
       bodyEl,
       ...(answer ? [answerButton(answer)] : []),
-      erase,
+      actions,
       Object.assign(document.createElement('time'), { dateTime: when.toISOString(), textContent: `Aired ${when.toLocaleString()}` }),
     );
     return li;
@@ -972,6 +1026,7 @@ $('choose').onsubmit = async (e) => {
   $('choose').reset();
   ({ inbox: opened, erased } = pending);
   contacts = [];
+  blocked = [];
   const { seed, done, from } = pending;
   pending = null;
   useSeed(seed);
@@ -1028,7 +1083,7 @@ async function unlock(open, failed, byDevice = false) {
     const { seed } = readRecoveryKey(found.data.seed);
     $('unlock').reset();
     lock = found.lock;
-    ({ erased, contacts = [] } = found.data); // vaults from before contacts have none
+    ({ erased, contacts = [], blocked = [] } = found.data); // older vaults have no contacts or blocks
     opened = withGiven(found.data.inbox);
     useSeed(seed, found.data.days);
     moveFocus($('sign-title'), $('unlock'));
@@ -1133,7 +1188,7 @@ $('restore-file').onsubmit = async (e) => {
     store.set('vault', closeVault(got.lock, got.data));
     if (!passkeyOn()) store.drop('passkey');
     lock = got.lock;
-    ({ erased, contacts } = got.data);
+    ({ erased, contacts, blocked = [] } = got.data);
     opened = withGiven(got.data.inbox);
   } catch {
     return note('sign-note', "This browser couldn't open or save your backup, so nothing was changed. Free up some space or memory and try again.");

@@ -36,8 +36,9 @@ test('a made-up backup cannot slip in anything the page would not write', async 
     inbox: [null, { slot: 'x', id: 'a', text: 't' }, { slot: 1, id: 'a' }, { slot: 1, id: 'a', text: 'ok', from: 5, demo: true }],
     erased: [7, { slot: 2, id: 'e', more: 1 }],
     contacts: [null, { name: 'x', sign: 'nope' }, { name: 'Ann', sign: friendSign, key: hex(stranger.publicKey), code: 'zz' }, { name: 'ANN', sign: c.callSign(stranger.publicKey) }, { name: 'Two', sign: friendSign }],
+    blocked: [null, { name: 'x', sign: 'nope', since: 1 }, { name: 'Eve', sign: friendSign, since: 'x' }, { name: 'Eve', sign: friendSign, since: 7, more: 1 }],
   });
-  assert.deepEqual(got, { seed, inbox: [{ slot: 1, id: 'a', text: 'ok' }], erased: [{ slot: 2, id: 'e' }], contacts: [{ name: 'Ann', sign: friendSign }] });
+  assert.deepEqual(got, { seed, inbox: [{ slot: 1, id: 'a', text: 'ok' }], erased: [{ slot: 2, id: 'e' }], contacts: [{ name: 'Ann', sign: friendSign }], blocked: [{ sign: friendSign, name: 'Eve', since: 7 }] });
 });
 
 test('saving on one device and restoring on another brings everything back', async () => {
