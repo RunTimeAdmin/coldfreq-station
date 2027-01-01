@@ -33,8 +33,9 @@ const closeLast = () => { timers.forEach(clearInterval); timers = []; };
 // time is the station's clock in milliseconds, the same as ours if left out.
 // The call sign list is one block unless a test answers /api/keys/index itself. Its index comes from that block.
 // here is the station's address as the extension has it, or '' for the website.
+// worker stands in for the browser's Worker. Without one the page does that work itself.
 // Opening a page closes the last one. storage is a Map, so a second page can start with what the first one left.
-export async function openPage(storage, answer, here = 'https://station.test') {
+export async function openPage(storage, answer, here = 'https://station.test', worker = undefined) {
   closeLast();
   const els = {};
   for (const [tag, name, id] of html.matchAll(/<(\w+)[^>]*?\sid="([^"]+)"[^>]*>/g)) {
@@ -54,7 +55,7 @@ export async function openPage(storage, answer, here = 'https://station.test') {
   define('confirm', () => true);
   define('ResizeObserver', class { observe() {} });
   define('navigator', { locks: { request: (_, work) => work() } });
-  define('Worker', undefined);
+  define('Worker', worker);
   define('setInterval', (...args) => { const t = realInterval(...args).unref(); timers.push(t); return t; });
   define('fetch', async (address, { body } = {}) => {
     const url = new URL(address, 'https://station.test');

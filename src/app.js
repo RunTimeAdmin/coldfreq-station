@@ -158,7 +158,9 @@ const workerPool = [];
 let workerReqId = 0;
 let workerRR = 0;
 const workerPending = new Map();
-let workersOff = false; // set when one fails or goes quiet. The page then does the work itself until it's reloaded.
+// When one fails or goes quiet, the page does the work itself and tries them again after this pause. A phone that slept looks the same as a stuck worker.
+let workersPause = 60_000; // doubled each time, for a browser where they never work
+let workersBack = 0;
 
 function spawnWorker(idx) {
   if (typeof Worker === 'undefined') return null;
@@ -179,7 +181,7 @@ function spawnWorker(idx) {
 }
 
 function ensurePool() {
-  if (workersOff || typeof Worker === 'undefined') return [];
+  if (performance.now() < workersBack || typeof Worker === 'undefined') return [];
   const active = [];
   for (let i = 0; i < POOL_SIZE; i++) {
     const w = workerPool[i] ?? spawnWorker(i);
@@ -216,7 +218,10 @@ function setWorkerKey(secretKey) {
 }
 
 function stopWorkers() {
-  workersOff = true;
+  if (performance.now() >= workersBack) { // several often fail together, and that counts once
+    workersBack = performance.now() + workersPause;
+    workersPause *= 2;
+  }
   for (let i = 0; i < workerPool.length; i++) {
     workerPool[i]?.terminate();
     workerPool[i] = null;
