@@ -4,7 +4,7 @@ import { setVoice, startRadio, stopRadio } from '../src/audio.js';
 
 // An iPhone only lets a page start sound while a tap is being handled, and silent mode mutes it unless the page asks for playback.
 test('sound starts from the tap itself, and plays in silent mode', async () => {
-  let tapping = false;
+  let tapping = false, closed = 0;
   const param = { value: 0, setTargetAtTime() {} };
   class Node { constructor() { this.gain = this.frequency = param; } connect(to) { return to; } start() {} }
   class Context {
@@ -14,13 +14,20 @@ test('sound starts from the tap itself, and plays in silent mode', async () => {
     createGain() { return new Node(); }
     createAnalyser() { return new Node(); }
     createBuffer() { return { getChannelData: () => [] }; }
-    close() { return Promise.resolve(); }
+    close() { closed++; return Promise.resolve(); }
   }
   for (const name of ['BiquadFilterNode', 'GainNode', 'OscillatorNode', 'AudioBufferSourceNode']) globalThis[name] = Node;
   globalThis.AudioContext = Context;
   globalThis.fetch = async () => { await new Promise((r) => setTimeout(r, 5)); return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) }; };
   const audioSession = { type: 'auto' };
   Object.defineProperty(globalThis, 'navigator', { value: { audioSession }, configurable: true });
+
+  // A voice that doesn't load must not leave its sound open. Browsers only allow a few.
+  const load = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false });
+  await assert.rejects(startRadio(), /voice missing/);
+  assert.deepEqual([closed, audioSession.type], [1, 'auto']);
+  globalThis.fetch = load;
 
   tapping = true;
   const started = startRadio();
