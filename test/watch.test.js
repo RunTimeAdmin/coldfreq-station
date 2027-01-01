@@ -65,6 +65,20 @@ test('the requests are the same whether or not a broadcast was for us', async ()
   assert.equal(asked[0].length, 4);
 });
 
+test('the copy of the key a check made is wiped, even when the station does not answer', async (t) => {
+  for (const down of [false, true]) {
+    const s = setUp({ [now]: [c.decoy()] });
+    await startWatch(me.secretKey, now - 1);
+    if (down) s.during = () => { throw new Error('offline'); };
+    const copies = [], from = Uint8Array.from;
+    const made = t.mock.method(Uint8Array, 'from', function (...args) { const out = from.apply(this, args); if (Buffer.compare(out, me.secretKey) === 0) copies.push(out); return out; });
+    await look();
+    made.mock.restore();
+    assert.equal(copies.length, 1);
+    assert.ok(copies[0].every((b) => b === 0));
+  }
+});
+
 test('it leaves alerts to an unlocked page', async () => {
   const s = setUp({ [now]: [c.seal(me.publicKey, 'x')] });
   await startWatch(me.secretKey, now - 1);
