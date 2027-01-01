@@ -1,6 +1,9 @@
 @font-face { font-family: Display; src: url(/fonts/display.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: Body; src: url(/fonts/body.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: Mono; src: url(/fonts/mono.woff2) format("woff2"); font-display: swap; }
+/* What shows until ours arrive, scaled to take the same room, or the top bar wraps differently and the page jumps. */
+@font-face { font-family: "Mono Stand-in"; src: local("Courier New"), local("Menlo"), local("Droid Sans Mono"), local("Roboto Mono"), local("Liberation Mono"), local("DejaVu Sans Mono"); size-adjust: 108.3%; ascent-override: 89.1%; descent-override: 23.1%; line-gap-override: 0%; }
+@font-face { font-family: "Display Stand-in"; src: local("Impact"); size-adjust: 69.3%; ascent-override: 139.6%; descent-override: 33.5%; line-gap-override: 0%; }
 
 /* ColdFreq: 1970s HF shortwave communications receiver (gunmetal chassis, tungsten-amber dial,
    vermilion signal lamp, machined steel daily lock, and manila one-time-pad slips). */
@@ -44,7 +47,7 @@ body {
   min-height: 100vh;
 }
 
-.mono { font-family: Mono, monospace; }
+.mono { font-family: Mono, "Mono Stand-in", monospace; }
 .muted { color: var(--soft); font-size: .78rem; letter-spacing: .08em; }
 
 main, .bar {
@@ -54,7 +57,7 @@ main, .bar {
 }
 
 h1, h2 {
-  font-family: Display, Impact, sans-serif;
+  font-family: Display, "Display Stand-in", Impact, sans-serif;
   font-weight: 400;
   margin: 0;
   text-wrap: balance;
@@ -91,7 +94,7 @@ p { margin: 0 0 .9rem; max-width: 60ch; }
 
 .station-name { min-width: 5.5rem; line-height: 1.2; overflow-wrap: anywhere; } /* somebody else's station, so any length */
 .brand strong {
-  font-family: Display, Impact, sans-serif;
+  font-family: Display, "Display Stand-in", Impact, sans-serif;
   font-weight: 400;
   font-size: 1.55rem;
   letter-spacing: .08em;
@@ -842,7 +845,7 @@ button.rocker:hover { border-color: var(--amber); }
 .scratchpad button {
   min-height: 2rem;
   padding: .2rem 0;
-  font-family: Mono, monospace;
+  font-family: Mono, "Mono Stand-in", monospace;
   font-size: .85rem;
   text-align: center;
   background: var(--glass);
@@ -1154,7 +1157,7 @@ input:focus, textarea:focus {
   outline: 2px solid transparent; /* Windows high contrast draws it */
 }
 
-input.mono, textarea.mono { font-family: Mono, monospace; font-size: .98rem; color: var(--amber-hot); }
+input.mono, textarea.mono { font-family: Mono, "Mono Stand-in", monospace; font-size: .98rem; color: var(--amber-hot); }
 ::placeholder { color: var(--soft); opacity: 1; }
 textarea { resize: vertical; display: block; }
 
@@ -1260,7 +1263,7 @@ details form { display: grid; gap: .55rem; justify-items: start; padding-top: .5
 .log .yours {
   color: #fff;
   background: var(--red-fill);
-  font-family: Mono, monospace;
+  font-family: Mono, "Mono Stand-in", monospace;
   font-size: .74rem;
   letter-spacing: .08em;
   padding: .12rem .45rem;
@@ -1471,7 +1474,7 @@ main:has(#puzzle[hidden]) .start-path li:last-child { display: none; }
   letter-spacing: .04em;
 }
 .start-path strong {
-  font-family: Display, Impact, sans-serif;
+  font-family: Display, "Display Stand-in", Impact, sans-serif;
   font-weight: 400;
   font-size: 1.35rem;
   letter-spacing: .03em;
