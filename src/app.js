@@ -1517,6 +1517,7 @@ async function updateDayTable() {
   if (res.status === 204) return;
   if (!res.ok) throw Object.assign(new Error(), { status: res.status });
   dayTable = readDayTable(await readBytes(res, DAY_TABLE_MAX));
+  if (!rightDay()) dayTable.tag = ''; // a made-up day would mark this page too, see readTable()
 }
 // Another day's key could be one they've deleted, or one that hasn't started and would be kept for weeks.
 const rightDay = () => !dayTable.keys.size || [-CLOCK_SLACK, CLOCK_SLACK].some((off) => dayAt(Date.now() + off) === dayTable.day);

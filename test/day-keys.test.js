@@ -368,7 +368,7 @@ test('the page hands them out after an unlock, once, and only when they are save
 // ---- sending with them
 
 const today = () => dayAt(Date.now());
-const tableOf = (list, day = today()) => packDayTable(day, list.map(([who, key]) => ({ who: dayId(who.publicKey), key })));
+const tableOf = (list, day = today()) => packDayTable(day, list.map(([who, key]) => ({ who: dayId(who.publicKey), key })).sort((a, b) => Buffer.compare(a.who, b.who))); // as the station does
 
 test('the page reads the table the station packs, and works out the tag itself', () => {
   const people = Array.from({ length: 3 }, person), keys = people.map(() => pub(today(), startDays(today())));
@@ -381,7 +381,11 @@ test('the page reads the table the station packs, and works out the tag itself',
   const marked = data.slice();
   marked.fill(7, 0, 16);
   assert.equal(readDayTable(marked).tag, got.tag, 'a station cannot mark a page with a tag of its own');
-  assert.throws(() => readDayTable(new Uint8Array(5)));
+  const rows = [0, 1, 2].map((i) => data.slice(20 + i * DAY_RECORD, 20 + (i + 1) * DAY_RECORD)), top = data.slice(0, 20);
+  for (const [why, parts] of Object.entries({ 'another order': [top, rows[1], rows[0], rows[2]], 'the same person twice': [top, rows[0], rows[0]], 'bytes left over': [data, Buffer.from('x')], 'too short': [Buffer.alloc(5)] })) {
+    assert.throws(() => readDayTable(new Uint8Array(Buffer.concat(parts))), /Not a table/, why);
+  }
+  assert.equal(readDayTable(tableOf([], 12345)).tag, '', 'an empty table has no tag, or its day could be a mark');
 });
 
 // Sends one freq. Returns the packets, the requests it made, the note and what's left in the box.

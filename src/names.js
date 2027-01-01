@@ -40,19 +40,26 @@ export function packTable(entries) {
   return out;
 }
 
-// Returns { tag, byName, bySign }. Skips anything that breaks the rules, since a bad station could send it.
+// Returns { tag, byName, bySign }. The page sends the tag back, so a bad station could mark one page with a table nobody else gets,
+// and know it again when it asks. Anything out of place is refused, not skipped, so there's nowhere to hide a mark.
+// It can still add a name with a real-looking key, which shows up as one more name on that page.
 export function readTable(data) {
+  const refuse = () => { throw new Error('Not a table'); };
+  if (data.length > TABLE_MAX || (data.length - TAG_SIZE) % RECORD) refuse();
   const byName = new Map(), bySign = new Map(), taken = new Set();
-  for (let at = TAG_SIZE; at + RECORD <= Math.min(data.length, TABLE_MAX); at += RECORD) {
-    const name = cleanName(new TextDecoder().decode(data.subarray(at, at + NAME_MAX)).replace(/\0+$/, ''));
+  let before = '';
+  for (let at = TAG_SIZE; at < data.length; at += RECORD) {
+    const raw = data.subarray(at, at + NAME_MAX);
+    const name = cleanName(new TextDecoder().decode(raw).replace(/\0+$/, ''));
     const key = data.slice(at + NAME_MAX, at + RECORD);
     const sign = callSign(key);
-    if (!name || taken.has(skeleton(name)) || bySign.has(sign)) continue;
+    if (!name || raw.some((b, i) => b !== (name.charCodeAt(i) || 0)) || name <= before || taken.has(skeleton(name)) || bySign.has(sign)) refuse();
+    before = name;
     taken.add(skeleton(name));
     byName.set(name, { name, sign, key });
     bySign.set(sign, { name, sign, key });
   }
-  // Worked out here, or a bad station could give each page a tag of its own and know it again when it asks.
+  // Worked out here, since the one the station sent could be anything.
   return { tag: bytesToHex(sha256(data.subarray(TAG_SIZE)).subarray(0, TAG_SIZE)), byName, bySign };
 }
 

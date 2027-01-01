@@ -82,11 +82,24 @@ test('names are letters only, and look-alikes count as the same name', () => {
   assert.throws(() => parseBlocklist('two words'), /isn't a word/);
 });
 
-test('the page works out call signs itself and skips a table entry that breaks the rules', () => {
-  const table = readTable(packTable([{ name: 'NIGHTOVVL', key: ann.publicKey }, { name: 'NIGHTOWL', key: bob.publicKey }, { name: 'SECOND', key: ann.publicKey }, { name: 'BAD', key: eve.publicKey }]));
-  assert.deepEqual([...table.byName.keys()], ['NIGHTOVVL']);
+test('the page works out call signs itself and refuses a table with anything out of place', () => {
+  const a = { name: 'NIGHTOVVL', key: ann.publicKey }, z = { name: 'SECOND', key: bob.publicKey };
+  const good = packTable([a, z]);
+  const table = readTable(good);
+  assert.deepEqual([...table.byName.keys()], ['NIGHTOVVL', 'SECOND']);
   assert.equal(table.byName.get('NIGHTOVVL').sign, ann.sign);
-  assert.equal(readTable(new Uint8Array(3)).byName.size, 0);
+  assert.equal(readTable(packTable([])).byName.size, 0);
+  const marked = {
+    'a look-alike': [a, { name: 'NIGHTOWL', key: bob.publicKey }],
+    'a call sign twice': [a, { name: 'SECOND', key: ann.publicKey }],
+    'a name too short': [{ name: 'BAD', key: eve.publicKey }],
+    'a name in small letters': [{ name: 'second', key: eve.publicKey }],
+    'a space on the end': [{ name: 'SECOND ', key: eve.publicKey }],
+    'a name with bytes after the zeros': [{ name: 'SECOND\0\0A', key: eve.publicKey }],
+    'another order': [z, a],
+  };
+  for (const [why, entries] of Object.entries(marked)) assert.throws(() => readTable(packTable(entries)), /Not a table/, why);
+  for (const data of [new Uint8Array(3), good.subarray(0, -1), Buffer.concat([good, Buffer.from('x')])]) assert.throws(() => readTable(data), /Not a table/);
 });
 
 const readySation = (now = Date.now()) => { const names = createNames(':memory:'); names.setPrice(0.0000025, now); names.setRead(now); return names; };
