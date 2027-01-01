@@ -170,11 +170,11 @@ export function startExercise({ load, submitClear, store, now, address }) {
   }
 
   if ($('ex-copy')) {
+    const shareCard = () => `COLDFREQ · ${exercise.id} (${exercise.title})\n★★★ ALL 3 STAGES CLEARED · RANK: ${updateServiceRecord(store).title}\n${address}`;
+    if ($('ex-post')) $('ex-post').onclick = () => { $('ex-post').href = `https://x.com/intent/post?text=${encodeURIComponent(shareCard())}`; };
     $('ex-copy').onclick = async () => {
-      const rank = updateServiceRecord(store);
-      const card = `COLDFREQ · ${exercise.id} (${exercise.title})\n★★★ ALL 3 STAGES CLEARED · RANK: ${rank.title}\n${address}`;
       try {
-        await navigator.clipboard.writeText(card);
+        await navigator.clipboard.writeText(shareCard());
         note('Exercise share card copied.');
       } catch {
         note('Browser blocked clipboard copy.');

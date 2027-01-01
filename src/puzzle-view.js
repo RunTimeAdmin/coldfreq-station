@@ -253,14 +253,18 @@ export function startPuzzle({ load, store, now, address }) {
     wake();
   };
 
-  $('lock-copy').onclick = async () => {
+  const shareCard = () => {
     const streak = store.get('streak')?.current ?? 1;
     const stats = [`Open on try ${saved.tries}`];
     if (Number.isFinite(saved.secs)) stats.push(fmtTime(saved.secs));
     if (streak > 1) stats.push(`${streak}-day streak`);
-    const card = `COLDFREQ · LOCK #${puzzle.n}\n● ● ● ● ●  ${stats.join(' · ')}\n${address}`;
+    return `COLDFREQ · LOCK #${puzzle.n}\n● ● ● ● ●  ${stats.join(' · ')}\n${address}`;
+  };
+  // Filled in as it's pressed, so nothing goes to X before that. Other people's stations don't have the button.
+  if ($('lock-post')) $('lock-post').onclick = () => { $('lock-post').href = `https://x.com/intent/post?text=${encodeURIComponent(shareCard())}`; };
+  $('lock-copy').onclick = async () => {
     try {
-      await navigator.clipboard.writeText(card);
+      await navigator.clipboard.writeText(shareCard());
       say('Share card copied. It doesn\'t give the code away.');
     } catch { say('This browser didn\'t allow copying.'); }
   };
