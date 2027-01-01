@@ -214,6 +214,12 @@
       </div>
     </div>
     <ul id="inbox" aria-live="polite"></ul>
+    <details id="unknown" class="unknown" hidden>
+      <summary id="unknown-title">Unknown senders</summary>
+      <p>These people didn't prove they're one of your contacts. One could still be a friend.</p>
+      <button id="erase-unknown" type="button" hidden>Erase all from unknown senders</button>
+      <ul id="unknown-list"></ul>
+    </details>
   </section>
 
   <div class="desk">
@@ -299,6 +305,7 @@
             <button id="save-backup" type="button">Save backup file</button>
             <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
             <button id="passkey" type="button" aria-expanded="false" aria-controls="passkey-box" hidden>Use Face ID or fingerprint</button>
+            <button id="only-known" type="button">Only show people I know</button>
             <button id="chime" type="button" hidden>Mute the freq sound</button>
             <button id="alerts" type="button" hidden>Alert me to freqs</button>
             <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
