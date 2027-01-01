@@ -113,7 +113,8 @@ export function usableKey(key) {
 // isNamed says which call signs have a vanity name. Their keys keep their place in a full list, since the name is no use without one.
 export function createStation(dbPath, holdBack = () => randomInt(2) === 0, keysMax = KEYS_MAX, isNamed = () => false) {
   const db = new DatabaseSync(dbPath);
-  // The queue holds no time and no sender. secure_delete wipes a row's bytes once it has aired.
+  // The queue holds no time and no sender. secure_delete clears a row from this file once it has aired.
+  // SQLite's journal held a copy and is deleted without being cleared, so someone with the disk might still find it. They couldn't open it.
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;');
   // The older formats' tables, whose packets can't be read any more. If the format changes again, give these new names too,
   // so the last version can still start if you have to go back to it.

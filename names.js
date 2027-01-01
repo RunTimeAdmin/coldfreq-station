@@ -40,7 +40,8 @@ export const readBlocklist = (path) => parseBlocklist(readFileSync(path, 'utf8')
 
 export function createNames(dbPath, blocked = parseBlocklist('')) {
   const db = new DatabaseSync(dbPath);
-  // secure_delete wipes an order when it's paid and a payment when it's used, so what's left can't tie a burn to a name.
+  // secure_delete clears an order from this file when it's paid, and a payment when it's used, so the file can't tie a burn to a name.
+  // A deleted journal can leave a copy on the disk until something else is written there.
   db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, sign TEXT UNIQUE NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS retired (name TEXT PRIMARY KEY) WITHOUT ROWID;
