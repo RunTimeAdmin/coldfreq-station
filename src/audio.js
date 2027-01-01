@@ -41,7 +41,13 @@ export async function startRadio() {
   if (!ctx) {
     const c = new AudioContext();
     c.resume().catch(() => {}); // now, not after the clips load: iPhones only start sound during the tap
-    for (let name; name !== reader;) await loadVoice(c, name = reader); // again if another was picked meanwhile
+    try {
+      for (let name; name !== reader;) await loadVoice(c, name = reader); // again if another was picked meanwhile
+    } catch (err) {
+      c.close().catch(() => {}); // browsers only allow a few
+      if (gen === radioGen) session('auto');
+      throw err;
+    }
     if (gen !== radioGen) {
       c.close().catch(() => {});
       return false;
