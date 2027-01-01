@@ -93,6 +93,18 @@ test('after a worker fails the page does the work itself, then tries new ones, w
   assert.deepEqual(data.inbox.map((m) => m.text).sort(), ['hi 2', 'hi 7']);
 });
 
+test('a saved call sign that cannot be read is not blamed on memory', async () => {
+  const storage = browser();
+  storage.set('ns-vault', JSON.stringify(closeVault(lock, { seed: 'not a key', inbox: [], erased: [], contacts: [] })));
+  const before = storage.get('ns-vault');
+  const page = await openPage(storage, quiet);
+  await unlock(page);
+  page.close();
+  assert.match(page.$('sign-note').textContent, /couldn't be read/);
+  assert.equal(page.$('has-sign').hidden, true);
+  assert.equal(storage.get('ns-vault'), before);
+});
+
 test('a finished catch-up keeps the message and is not repeated', async () => {
   const storage = browser();
   const { away } = storage;

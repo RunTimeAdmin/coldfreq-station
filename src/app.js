@@ -989,23 +989,26 @@ async function unlock(open, failed, byDevice = false) {
   $('unlock-button').disabled = !byDevice;
   $('unlock-passkey').disabled = true;
   note('sign-note', 'Unlocking');
+  let read = false;
   try {
     const found = await open(mine.signal);
     if (mine !== unlocking) return;
     if (burned || me) return note('sign-note', ''); // deleted or restored another way while we were working
     if (!found) return note('sign-note', failed);
+    read = true;
+    const { seed } = readRecoveryKey(found.data.seed);
     $('unlock').reset();
     lock = found.lock;
     ({ erased, contacts = [] } = found.data); // vaults from before contacts have none
     opened = withGiven(found.data.inbox);
-    useSeed(readRecoveryKey(found.data.seed).seed, found.data.days);
+    useSeed(seed, found.data.days);
     moveFocus($('sign-title'), $('unlock'));
     keepKeys(invited);
     pinNames();
     rescan = Math.max(slotNow() - KEEP, Math.min(store.get('checked') ?? 0, slotNow() - LOG_ROWS));
     drawInbox();
   } catch {
-    return note('sign-note', "This browser ran out of memory. Close some tabs and try again.");
+    return note('sign-note', read ? "It unlocked, but something in your saved call sign couldn't be read. Reload and try again. If that doesn't help, open \"I forgot it\" and use your recovery key or backup file." : 'This browser ran out of memory. Close some tabs and try again.');
   } finally {
     if (mine === unlocking) $('unlock-button').disabled = $('unlock-passkey').disabled = false;
   }
