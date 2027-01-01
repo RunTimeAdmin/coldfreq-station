@@ -115,9 +115,11 @@ export function createNames(dbPath, blocked = parseBlocklist('')) {
       return once(() => {
         const known = this.status(code, now);
         if (known.state !== 'none') return known;
+        // Until the reader is past the end of the last amount, its burn could still turn up. With a new one they might pay twice for one name.
+        const last = q.orderFor.get(code);
+        if (last && Number(q.get.get('read')?.v ?? 0) < last.at + ORDER_HOURS * HOUR + 2 * CLOCKS) return { state: 'late' };
         const tokens = this.tokens(now);
         if (!tokens || q.orderCount.get(now - ORDER_HOURS * HOUR).n >= ORDERS_MAX || q.all.all().length >= NAMES_MAX) return null;
-        // An expired order for this code stays until prune, in case it was paid in time and the reader is behind.
         for (let tries = 0; tries < 20; tries++) {
           if (q.addOrder.run(tokens * 1e6 + randomInt(1, 1e6), code, now).changes) return this.status(code, now);
         }

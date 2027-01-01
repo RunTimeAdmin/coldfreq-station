@@ -467,6 +467,7 @@ export function createServer(station, { proxies = parseProxies(), hosts = parseH
       const why = names.problem(name);
       if (why) return reply(409, why);
       const order = names.order(body.code, Date.now());
+      if (order?.state === 'late') return reply(409, 'late');
       return order ? json(order) : reply(503);
     }
     const asked = isHex(body.id) && takeChallenge(nameChallenges, body.id);

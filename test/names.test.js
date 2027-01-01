@@ -207,6 +207,27 @@ test('no name is sold while the reader is behind, and what was already ordered s
   names.close();
 });
 
+test('there is no new amount while the last one could still turn out to be paid', () => {
+  const now = Date.now(), end = now + 24 * HOUR, minute = 60_000;
+  const names = readySation(now);
+  const { units } = names.order('a', now);
+  const ask = (at, read) => { names.setPrice(0.0000025, at); names.setRead(read); return names.order('a', at).state; };
+  assert.equal(ask(end + minute, end - 7 * minute), 'late', 'the reader is behind');
+  assert.equal(names.status('a', end + minute).state, 'none');
+  assert.equal(ask(end + 9 * minute, end + 9 * minute), 'late', 'a burn can take a while to be final');
+  assert.ok(names.order('b', end + 9 * minute).units, 'nobody else waits');
+  assert.equal(names.burned({ units, at: end - 5 * minute, signature: 's' }), true);
+  assert.equal(ask(end + 9 * minute, end + 9 * minute), 'paid');
+  names.close();
+
+  const unpaid = readySation(now);
+  unpaid.order('a', now);
+  unpaid.setPrice(0.0000025, end + 11 * minute);
+  unpaid.setRead(end + 11 * minute);
+  assert.equal(unpaid.order('a', end + 11 * minute).state, 'waiting', 'never paid, so they can ask again');
+  unpaid.close();
+});
+
 test('a burn made in time still counts if the reader was behind and a new amount was asked for', () => {
   const now = Date.now(), later = now + 25 * HOUR;
   const names = readySation(now);
@@ -397,6 +418,10 @@ test('only the owner of a call sign can claim a name for it', async () => {
   assert.equal((await post('/api/names/order', { code: codeHash('q'), name: 'NIGHTOVVL' })).status, 409);
   for (const bad of [{}, { code: 'x' }, { code: hash, name: '<b>' }, null, { code: [hash], name: 'NIGHTJAR' }]) assert.equal((await post('/api/names/order', bad)).status, 400);
   assert.equal((await post('/api/names/order', { code: hash, name: 'NIGHTJAR' }, { Origin: 'https://evil.example' })).status, 403);
+  const late = codeHash('late'), before = Date.now() - 24 * HOUR - 60_000;
+  for (const time of [before, Date.now()]) { names.setPrice(0.0000025, time); names.setRead(time); names.order(late, time); }
+  const refused = await post('/api/names/order', { code: late, name: 'NIGHTJAR' });
+  assert.deepEqual([refused.status, await refused.text()], [409, 'late']);
   let last;
   for (let i = 0; i < 12; i++) last = (await post('/api/names/order', { code: codeHash(`z${i}`), name: 'NIGHTJAR' })).status;
   assert.equal(last, 429);
