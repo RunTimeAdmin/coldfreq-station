@@ -204,9 +204,6 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
   t.after(() => { server.close(); server.closeAllConnections(); s.close(); });
   await new Promise((r) => server.once('listening', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  const contact = await fetch(`${base}/.well-known/security.txt`);
-  assert.match(contact.headers.get('content-type'), /^text\/plain/);
-  assert.ok(Date.parse((await contact.text()).match(/^Contact: https:.+\nExpires: (.+)$/m)[1]) > Date.now());
   const post = (path, body, origin = base) => fetch(base + path, { method: 'POST', body, headers: origin ? { origin } : {} }).then((r) => r.status);
   assert.equal(await post('/api/send', c.decoy(), 'https://evil.example'), 403);
   assert.equal(await post('/api/send', c.decoy(), null), 403);
@@ -233,6 +230,9 @@ test('the web side refuses bad sizes, other sites, unknown files and floods', as
     for (const from of ['index', 'guide', 'token', 'privacy', 'terms', 'contact', '404']) assert.ok(readFileSync(new URL(`../public/${from}.html`, import.meta.url), 'utf8').includes(`href="/${page}.html"`), `${from} links to ${page}`);
   }
   assert.match(await (await fetch(`${base}/robots.txt`)).text(), /Disallow: \/api\//);
+  const contact = await fetch(`${base}/.well-known/security.txt`);
+  assert.match(contact.headers.get('content-type'), /^text\/plain/);
+  assert.ok(Date.parse((await contact.text()).match(/^Contact: https:.+\nExpires: (.+)$/m)[1]) > Date.now());
   assert.equal((await fetch(`${base}/share.png`)).headers.get('content-type'), 'image/png');
   for (const voice of ['', 'robot/', 'chip/']) for (const clip of [...'0123456789', 'break', 'end', 'intro', 'preamble']) assert.equal((await fetch(`${base}/voice/${voice}${clip}.wav`)).headers.get('content-type'), 'audio/wav', voice + clip);
   const keeps = async (path, init) => (await fetch(base + path, init)).headers.get('cache-control');
