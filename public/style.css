@@ -1229,6 +1229,7 @@ main.direct > :not(.desk), main.direct .desk > :first-child, main.direct :is(#co
 main.direct .desk { display: block; max-width: 40rem; margin-inline: auto; }
 #direct-all { margin-top: 1rem; }
 #send-title, #sign-title, #puzzle { scroll-margin-top: 12rem; } /* clear of the top bar, which is tall on a phone */
+#sign-note { scroll-margin-bottom: 1.5rem; }
 #direct { margin-bottom: 1.2rem; }
 #direct p { margin-bottom: .7rem; }
 #qr-box { margin-top: 1rem; }
