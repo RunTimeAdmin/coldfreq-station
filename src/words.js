@@ -1,6 +1,7 @@
 // Locks a freq to five random words, for someone who doesn't have a call sign yet.
 // The words make a key pair, so what goes on air is an ordinary packet and the station can't tell.
-import { keysFromSeed } from './crypto.js';
+import { SLOT_SECONDS, keysFromSeed } from './crypto.js';
+import { dayAt } from './day-keys.js';
 import { derive } from './vault.js';
 
 export const WORD_COUNT = 5;
@@ -21,8 +22,27 @@ export function readWords(typed) {
 }
 
 // Everyone has every packet, so anyone can guess at words for as long as they like. Five words are 55 bits, and scrypt makes each guess slow.
-// Whoever is reading has nothing but the words, so the salt is the same for everyone and one guess tests every freq sent this way.
-export const wordKeys = async (words) => keysFromSeed(await derive(words, new TextEncoder().encode('coldfreq words v1')));
+// Whoever is reading has nothing but the words, so the salt can't be random. With no day, one guess tests every freq ever sent this way.
+// With the UTC day it was sent, one guess only tests that day's.
+// shortcut: freqs are still sent without the day, since an older extension couldn't open them. Send with it once the stores have a version that reads both.
+export const wordKeys = async (words, day) => keysFromSeed(await derive(words, new TextEncoder().encode(day === undefined ? 'coldfreq words v1' : `coldfreq words v2 ${day}`)));
+
+// A freq can air the day after it was sent, since it waits in the queue. Even a full queue takes an hour or two, but they air in random order, so allow more.
+const LONGEST_WAIT = 6 * 3600 / SLOT_SECONDS;
+const dayOf = (slot) => dayAt(slot * SLOT_SECONDS * 1000);
+
+// Returns a function that gives the secret keys a freq in some slot could be locked to. Each is slow to make, so it keeps the ones it has.
+export function wordReader(words) {
+  const made = new Map();
+  return async (slot) => {
+    const keys = [];
+    for (const day of new Set([undefined, dayOf(slot - LONGEST_WAIT), dayOf(slot)])) {
+      if (!made.has(day)) made.set(day, (await wordKeys(words, day)).secretKey);
+      keys.push(made.get(day));
+    }
+    return keys;
+  };
+}
 
 // Changing this list breaks the words people have already been given. No two are one typo apart.
 export const WORDS = `
