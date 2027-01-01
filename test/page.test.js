@@ -280,3 +280,12 @@ test('the page takes every block of the key list that changed, whoever the messa
   assert.deepEqual(asked[1], asked[0]);
   assert.deepEqual(asked[2], asked[0], 'a name that is not listed');
 });
+
+test('the page says how many packets the slot had', async () => {
+  const page = await openPage(new Map(), ({ path, since }) => {
+    if (path !== '/api/broadcasts') return { status: 204 };
+    return { body: since < slotNow() ? packSlot(slotNow(), Array.from({ length: 10 }, c.decoy)) : new Uint8Array(0) };
+  });
+  await until(() => page.$('scan-stat').textContent === '10 PKTS / SLOT');
+  page.close();
+});
