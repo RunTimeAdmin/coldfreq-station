@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as c from '../src/crypto.js';
 import { packSlot } from '../src/feed.js';
 import { openVault } from '../src/vault.js';
+import { dayAt } from '../src/day-keys.js';
 import { wordKeys } from '../src/words.js';
 import { openPage } from './fake-page.js';
 
@@ -62,7 +63,7 @@ test('someone with no call sign opens a freq from earlier today, and keeps it if
   page.close();
 });
 
-test('a freq that airs after the words were typed opens too', async () => {
+test('a freq that airs after the words were typed opens too, and so does one locked with the day', async () => {
   const aired = [{ slot: slotNow() - 1, packet: c.decoy() }];
   const page = await openPage(new Map(), station(aired));
   page.$('given-words').value = WORDS;
@@ -70,7 +71,7 @@ test('a freq that airs after the words were typed opens too', async () => {
   await until(() => page.$('log').children.length, 'the first broadcasts');
   await until(() => /Nothing yet/.test(page.$('given-note').textContent), 'the end of the day check');
   assert.equal(page.$('inbox').children.length, 0);
-  aired.push({ slot: slotNow() + 1, packet: c.seal((await wordKeys(WORDS)).publicKey, 'Late one') });
+  aired.push({ slot: slotNow() + 1, packet: c.seal((await wordKeys(WORDS, dayAt((slotNow() + 1) * SLOT))).publicKey, 'Late one') });
   const real = Date.now;
   Date.now = () => real() + SLOT + 29_000; // on to a later slot, past the voice
   try { await until(() => /Late one/.test(page.$('inbox').textContent), 'the late freq'); } finally { Date.now = real; page.close(); }

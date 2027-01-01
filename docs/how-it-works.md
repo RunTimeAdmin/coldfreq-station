@@ -89,7 +89,7 @@ The browser locks the message with a random key, splits the key in half and send
 
 A freq can be locked to five random words instead of a call sign, for someone who doesn't have one. The browser picks them from a list of 2,048 (`src/words.js`), runs them through the same scrypt as the vault, and makes a key pair from the result. It seals an ordinary packet to that key. The reader's browser makes the same key from the words and tries it on the last 24 hours of packets, then on each new one. The words never go to the station, and sending makes the same requests as any other freq.
 
-Five words are 55 bits. Everyone has every packet, so anyone can try guesses for as long as they like, and because the reader has nothing but the words, the salt is the same for everyone. One guess tests every freq ever sent this way. Scrypt makes each guess use 128 MB, which still leaves about 36 quadrillion to try. A call sign's key is far stronger, so use one for anything that has to stay secret for years.
+Five words are 55 bits. Everyone has every packet, so anyone can try guesses for as long as they like, and because the reader has nothing but the words, the salt is the same for everyone. One guess tests every freq ever sent this way. Scrypt makes each guess use 128 MB, which still leaves about 36 quadrillion to try. The page can already open freqs locked with the UTC day in the salt too, where one guess only tests that day's. It will send that way once the extension versions in the stores can open them. A call sign's key is far stronger, so use one for anything that has to stay secret for years.
 
 Whoever has the words can read the freq, and can send another one to the same words, so these are never shown as proven.
 

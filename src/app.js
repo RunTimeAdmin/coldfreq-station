@@ -13,7 +13,7 @@ import { startExercise } from './exercise-view.js';
 import { TWO_PERSON_DAILY_MAX, combineTwoPerson, formatShare, makeTwoPerson, parseTwoPerson } from './twoperson.js';
 import { checkProof, cleanCodeWord, codeKey, prove } from './codeword.js';
 import { checkSigner, claimedSigner, makeSigner } from './signer.js';
-import { newWords, readWords, wordKeys } from './words.js';
+import { newWords, readWords, wordKeys, wordReader } from './words.js';
 import { CHALLENGE_SIZE, TABLE_MAX, cleanName, readTable } from './names.js';
 import { startNames } from './names-view.js';
 import { PASS_MAX, PASS_MIN, closeVault, newLock, openVault } from './vault.js';
@@ -54,7 +54,7 @@ let pending = null;    // { seed, inbox, erased, contacts } waiting for a passph
 let justLocked = false; // the page reloaded because of the Lock now button
 let found = false;     // the scan opened a message that isn't in the vault yet
 let rescan = null;     // slot to look back to after unlocking or restoring
-let given = null;      // { secretKey, id }, the key from five words someone gave us, and the freq it opened
+let given = null;      // { keysAt, id }, the keys from five words someone gave us, and the freq they opened
 let opened = []; // [{ slot, id, text, words, from, by, nick, sig }]. from is a call sign proven by code word, by is one proven by its key, nick is its name back then, sig is a proof not checked yet, and words means five words opened it
 let namesKnown = false; // the station has said which names it has, or that it has none
 let names = null;      // the station's vanity names, from readTable(), or null if it has none
@@ -336,7 +336,8 @@ async function update() {
       for (const { slot, packets } of batch) {
         const openedSlot = await openPackets(packets);
         // Goes on after the words have opened something. Stopping would make our next request come sooner, and show which slot it was in.
-        const byWords = given ? await openPackets(packets, given.secretKey) : [];
+        const byWords = [];
+        for (const key of given ? await given.keysAt(slot) : []) (await openPackets(packets, key)).forEach((got, i) => { byWords[i] ??= got; });
         const mine = packets.map((packet, idx) => receive(slot, packet, openedSlot[idx], byWords[idx]));
         // A day is thousands of tries. Hidden tabs only get a turn once a second, so they work longer each time.
         if (behind && performance.now() - rested > (document.hidden ? 500 : 25)) {
@@ -789,7 +790,9 @@ $('given').onsubmit = async (e) => {
   $('given-button').disabled = true;
   note('given-note', 'Making the key from your words');
   try {
-    given = { secretKey: (await wordKeys(words)).secretKey, id: null };
+    const keysAt = wordReader(words);
+    for (const slot of [slotNow() - KEEP, slotNow()]) await keysAt(slot); // now, so running out of memory is noticed here
+    given = { keysAt, id: null };
   } catch {
     return note('given-note', 'This browser ran out of memory. Close some tabs and try again.');
   } finally {
@@ -797,7 +800,7 @@ $('given').onsubmit = async (e) => {
   }
   $('given-next').hidden = true;
   rescan = Math.min(rescan ?? Infinity, slotNow() - KEEP);
-  note('given-note', 'Looking through the last 24 hours. This can take a minute.');
+  note('given-note', 'Looking through the last 24 hours. This can take a few minutes.');
 };
 
 // Messages the words opened before this browser had a call sign, or while it was locked, are saved with the rest.
