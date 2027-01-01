@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
@@ -472,4 +473,22 @@ test('amounts read the way a wallet takes them', () => {
   assert.equal(formatAmount(2049283_000001), '2049283.000001');
   assert.equal(formatAmount(1_470000), '1.470000');
   assert.ok(NAMES_MAX * 1228 < 2e6);
+});
+
+test('a price that cannot be saved does not stop the program that reads burns', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'names-')), 'names.db');
+  createNames(file).close();
+  // Both price sites answer, and the place the price is kept is gone by then. Solana refuses everything.
+  const stub = `import { DatabaseSync } from 'node:sqlite';
+    globalThis.fetch = async (url) => {
+      if (!/token_price|price\\/v3/.test(url)) return Response.json({ error: { code: 1 } });
+      new DatabaseSync(process.env.NAMES_DB).exec('DROP TABLE IF EXISTS state');
+      return Response.json({ data: { attributes: { token_prices: { '${MINT}': '0.00001' } } }, '${MINT}': { usdPrice: 0.00001 } });
+    };`;
+  const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`, 'burns.js', 'once'], { env: { ...process.env, NAMES_DB: file, SOLANA_RPC: 'http://127.0.0.1:9' } });
+  let said = '';
+  child.stderr.on('data', (x) => { said += x; });
+  const [code] = await once(child, 'exit');
+  assert.match(said, /price not saved: no such table/);
+  assert.equal(code, 0, said);
 });

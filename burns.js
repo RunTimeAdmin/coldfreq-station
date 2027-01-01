@@ -148,7 +148,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       } catch (err) { console.error('burns not read:', err.message); }
     }),
     loop(async () => {
-      keepPrice(names, pricer, await readPrices(), Date.now());
+      try { keepPrice(names, pricer, await readPrices(), Date.now()); } catch (err) { console.error('price not saved:', err.message); }
     }),
     loop(async () => {
       try { await readSupply(names, rpc); } catch (err) { console.error('supply not read:', err.message); }
