@@ -72,6 +72,16 @@ test('a name that moves is refused, whatever the contact is saved as', async () 
   page.close();
 });
 
+test('with only people I know on, a name counts once its owner is a contact, and someone who took the name does not', async () => {
+  for (const [contacts, from, list] of [[[], owl, 'unknown-list'], [[{ name: 'Dave', sign: owl.sign }], owl, 'inbox'], [[{ name: 'Dave', sign: owl.sign }], thief, 'unknown-list']]) {
+    const page = await openPage(browser(contacts).set('ns-only-known', 'true'), station(() => NIGHTOWL(from), signed(from)));
+    await unlock(page);
+    await until(() => page.$(list).textContent.includes(from.sign));
+    assert.equal(page.$(list === 'inbox' ? 'unknown-list' : 'inbox').children.length, 0);
+    page.close();
+  }
+});
+
 test('visitors are told about names before they have a call sign, but only on a station that has names', async () => {
   let page = await openPage(new Map(), station(() => []));
   await until(() => !page.$('names').hidden);

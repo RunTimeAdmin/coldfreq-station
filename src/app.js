@@ -503,24 +503,42 @@ function senderOf({ words, locked, from, by, nick }) {
   return `Proven by code word: ${name ?? `a contact you removed, ${from}`}`;
 }
 
-$('erase-all').onclick = () => {
-  const seen = new Set(shown); // a new message can be waiting for the voice or for the rest of a catch-up
-  if (!confirm('Erase every message here? You can\'t get them back.')) return;
+// Freqs from anyone who hasn't proved they're a contact can go in a quiet pile of their own. It's all done here, so the station can't tell.
+let onlyKnown = store.get('only-known') === true;
+const isKnown = (m) => Boolean(m.words || m.demo || contacts.some((x) => x.sign === (m.from ?? m.by)));
+const drawOnlyKnown = () => { $('only-known').textContent = onlyKnown ? 'Show freqs from everyone' : 'Only show people I know'; };
+$('only-known').onclick = () => {
+  onlyKnown = !onlyKnown;
+  try { store.set('only-known', onlyKnown); } catch { /* storage is full or off, so it lasts until the page closes */ }
+  for (const id of aside) unseen.delete(id); // they've been on the page, so they aren't news
+  drawOnlyKnown();
+  drawInbox();
+  note('sign-note', !onlyKnown ? 'Freqs from everyone show up together again.'
+    : `Freqs from anyone who hasn't proved they're one of your contacts now wait under Unknown senders, with no sound or alert.${awayOn() ? " With this tab closed you'll still get an alert for every freq, because the extension can't tell who sent one." : ''}`);
+};
+drawOnlyKnown();
+
+const eraseShown = (ids, question) => {
+  const seen = new Set(ids); // a new message can be waiting for the voice or for the rest of a catch-up
+  if (!confirm(question)) return;
   erased = [...erased, ...opened.filter((m) => !m.demo && seen.has(m.id)).map(({ slot, id }) => ({ slot, id }))];
   opened = opened.filter((m) => !seen.has(m.id));
-  unlockedDrops.clear();
+  for (const id of seen) unlockedDrops.delete(id);
   drawInbox();
   if (me) saveVault();
 };
+$('erase-all').onclick = () => eraseShown(shown, 'Erase every message here? You can\'t get them back.');
+$('erase-unknown').onclick = () => eraseShown(aside, 'Erase every freq from unknown senders? You can\'t get them back.');
 
 const unlockedDrops = new Map(); // message id -> plaintext (in memory only)
 let shown = []; // ids of the messages on the page
+let aside = []; // and of those under Unknown senders
 let inboxDrawn = null; // what the inbox last showed, so an unchanged inbox isn't rebuilt under the user's hands
 
 // Redrawing replaces every element, which would wipe a half-typed key half and drop keyboard focus.
 function captureInboxTyping() {
   const saved = [];
-  $('inbox').querySelectorAll('.tp-box[data-drop]').forEach((box) => {
+  $('inbox-section').querySelectorAll('.tp-box[data-drop]').forEach((box) => {
     const input = box.querySelector('input');
     const err = box.querySelector('.tp-err');
     saved.push({
@@ -537,7 +555,7 @@ function captureInboxTyping() {
 
 function restoreInboxTyping(saved) {
   for (const s of saved) {
-    const box = [...$('inbox').querySelectorAll('.tp-box[data-drop]')].find((b) => b.dataset.drop === s.drop);
+    const box = [...$('inbox-section').querySelectorAll('.tp-box[data-drop]')].find((b) => b.dataset.drop === s.drop);
     if (!box) continue;
     const input = box.querySelector('input');
     if (input && s.value) input.value = s.value;
@@ -638,21 +656,30 @@ $('alerts').onclick = async () => {
 function drawInbox() {
   const active = document.activeElement; // read before anything is hidden, which would lose it
   const show = opened.filter((m) => !held(m.slot));
-  shown = show.map((m) => m.id);
+  const quiet = onlyKnown ? show.filter((m) => !isKnown(m)) : [];
+  const loud = show.filter((m) => !quiet.includes(m));
+  shown = loud.map((m) => m.id);
+  aside = quiet.map((m) => m.id);
+  for (const m of quiet) if (!m.sig) unseen.delete(m.id); // one whose signature isn't checked yet may still turn out to be a contact
   drawGiven();
   if (shown.filter((id) => unseen.delete(id)).length) {
     alertAway();
     if (chimes) chime().catch(() => {});
   }
-  $('erase-all').hidden = show.length < 2;
+  $('erase-all').hidden = loud.length < 2;
+  $('unknown').hidden = !quiet.length;
+  $('unknown-title').textContent = `Unknown senders (${quiet.length})`;
+  $('erase-unknown').hidden = quiet.length < 2;
   $('inbox-section').hidden = !show.length;
-  const signature = JSON.stringify([show.map((m) => [m.id, senderOf(m)]), [...unlockedDrops.keys()]]);
+  const signature = JSON.stringify([loud, quiet].map((list) => list.map((m) => [m.id, senderOf(m)])).concat([[...unlockedDrops.keys()]]));
   if (signature === inboxDrawn) return;
   inboxDrawn = signature;
   const typing = captureInboxTyping();
   const controls = (li) => [...li.querySelectorAll('button, input')];
-  const row = [...$('inbox').children].findIndex((li) => li.contains(active));
-  const at = row >= 0 && { row, id: $('inbox').children[row].dataset.id };
+  const lists = [$('inbox'), $('unknown-list')];
+  const list = lists.find((ul) => [...ul.children].some((li) => li.contains(active)));
+  const row = list ? [...list.children].findIndex((li) => li.contains(active)) : -1;
+  const at = list && { row, id: list.children[row].dataset.id };
   const parsedByDrop = new Map();
   for (const m of show) {
     const env = parseTwoPerson(m.text);
@@ -662,7 +689,7 @@ function drawInbox() {
       parsedByDrop.set(env.dropId, list);
     }
   }
-  $('inbox').replaceChildren(...show.map((m) => {
+  const draw = (m) => {
     const li = document.createElement('li');
     li.dataset.id = m.id;
     li.tabIndex = -1;
@@ -745,15 +772,17 @@ function drawInbox() {
       Object.assign(document.createElement('time'), { dateTime: when.toISOString(), textContent: `Aired ${when.toLocaleString()}` }),
     );
     return li;
-  }));
+  };
+  $('inbox').replaceChildren(...loud.map(draw));
+  $('unknown-list').replaceChildren(...quiet.map(draw));
   if (at) {
     // Back to the same button. Otherwise to the message itself, never its Erase button: holding Enter would erase one after another.
-    const rows = [...$('inbox').children];
-    const same = rows.find((li) => li.dataset.id === at.id);
+    const rows = [...list.children];
+    const same = lists.flatMap((ul) => [...ul.children]).find((li) => li.dataset.id === at.id);
     const next = same ?? rows[Math.min(at.row, rows.length - 1)];
     const target = (same && controls(same).find((x) => x.textContent === active.textContent)) ?? next;
     (target ?? $('sign-title')).focus({ preventScroll: Boolean(target) });
-  } else if (active === $('erase-all') && $('erase-all').hidden) $('sign-title').focus({ preventScroll: true });
+  } else if ([$('erase-all'), $('erase-unknown')].some((x) => x === active && x.hidden)) $('sign-title').focus({ preventScroll: true });
   restoreInboxTyping(typing);
 }
 
@@ -1247,7 +1276,7 @@ const burn = () => {
   if (!confirm("Delete this call sign, its contacts and its messages from this browser? The recovery key brings back the call sign, but only a backup file brings back the contacts.")) return;
   dropKeys();
   burned = true; // an unlock still running must not save anything again either
-  for (const k of ['vault', 'passkey', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts', 'away']) store.drop(k);
+  for (const k of ['vault', 'passkey', 'seed', 'inbox', 'erased', 'last', 'checked', 'alerts', 'away', 'only-known']) store.drop(k);
   forgetAndReload();
 };
 $('burn').onclick = $('burn-locked').onclick = burn;
