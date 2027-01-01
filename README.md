@@ -88,7 +88,7 @@ That's enough for your own PC. To let other people in, run `./setup.sh` on a Lin
 
 ## The code
 
-The station is Node and SQLite, and the page is plain JavaScript. The encryption comes from three noble packages, pinned to exact versions. Nothing loads from another site.
+The station is Node and SQLite, and the page is plain JavaScript. The encryption comes from four noble packages, pinned to exact versions. Nothing loads from another site.
 
 `npm test` runs the tests. [How it works](docs/how-it-works.md#where-things-are) lists what each file does.
 
