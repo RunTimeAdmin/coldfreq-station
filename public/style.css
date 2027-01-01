@@ -1232,6 +1232,8 @@ main.direct .desk { display: block; max-width: 40rem; margin-inline: auto; }
 #direct { margin-bottom: 1.2rem; }
 #direct p { margin-bottom: .7rem; }
 #qr-box { margin-top: 1rem; }
+#settings .row { margin-top: .5rem; }
+#settings .last { margin-top: 1.4rem; } /* Delete stays clear of the rest */
 #qr-code { display: block; width: 14rem; max-width: 100%; height: auto; image-rendering: pixelated; }
 #qr-link { margin: .6rem 0; overflow-wrap: anywhere; }
 .given a { color: var(--amber-hot); }
