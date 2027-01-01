@@ -94,15 +94,20 @@ export function packDayTable(day, entries) {
   return out;
 }
 
-// Skips anything past DAY_TABLE_MAX people. The tag is worked out here, for the same reason as in readTable() in names.js.
+// Strict for the same reason as readTable() in names.js. An empty table has no tag, since its day would be a free place for a mark.
+// A station can still add a person who doesn't exist, and nobody could tell.
 export const DAY_TABLE_MAX = 20 + 50_000 * DAY_RECORD;
 export function readDayTable(data) {
-  if (data.length < 20) throw new Error('Not a table');
+  if (data.length < 20 || data.length > DAY_TABLE_MAX || (data.length - 20) % DAY_RECORD) throw new Error('Not a table');
   const keys = new Map();
-  for (let at = 20; at + DAY_RECORD <= Math.min(data.length, DAY_TABLE_MAX); at += DAY_RECORD) {
-    keys.set(bytesToHex(data.subarray(at, at + 16)), data.slice(at + 16, at + DAY_RECORD));
+  let before = '';
+  for (let at = 20; at < data.length; at += DAY_RECORD) {
+    const who = bytesToHex(data.subarray(at, at + 16));
+    if (who <= before) throw new Error('Not a table');
+    before = who;
+    keys.set(who, data.slice(at + 16, at + DAY_RECORD));
   }
-  return { tag: bytesToHex(sha256(data.subarray(16)).subarray(0, 16)), day: new DataView(data.buffer, data.byteOffset).getUint32(16), keys };
+  return { tag: !keys.size ? '' : bytesToHex(sha256(data.subarray(16)).subarray(0, 16)), day: new DataView(data.buffer, data.byteOffset).getUint32(16), keys };
 }
 
 // ---- locking and opening
