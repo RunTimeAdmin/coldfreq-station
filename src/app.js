@@ -1274,7 +1274,8 @@ const signing = () => Boolean(myName() && !isTwoPerson() && !isByWords() && $('s
 const nameBox = startNames({ $, call, sells: !STATION, getMe: () => (lock ? me : null), myName, claimed: async () => { namesAt = 0; await updateNames(); } });
 $('names-link').onclick = () => { if (!$('name-box').hidden) $('name-box').open = true; };
 function drawNames() {
-  $('names').hidden = $('names-link').hidden = !names;
+  $('names').hidden = !names;
+  if (namesKnown) $('names-link').hidden = !names; // until then it stays as the page came, or the top bar would grow a row and push everything down
   // Not before it's saved, or someone could burn tokens for a call sign they then lose.
   $('names-how').hidden = Boolean(lock);
   $('name-box').hidden = !lock || !names;

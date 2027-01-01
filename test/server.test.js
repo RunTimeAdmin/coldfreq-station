@@ -282,6 +282,7 @@ test("somebody else's station shows its own name and none of our token, policies
     for (const [, link] of text.matchAll(/href="(\/[^"#]*)/g)) assert.equal((await fetch(base + link)).status, 200, `${path} links to ${link}`);
   }
   assert.match(pages['about.html'], /run by &#34;Ms\. Rivera&#34;\. To reach them: <a href="mailto:rivera@example\.com"/);
+  assert.match(pages[''], /<a id="names-link"[^>]* hidden>/, 'it sells no names');
   assert.match(pages['guide.html'], /goes to station\.example,/);
   assert.match(pages['robots.txt'], /Disallow: \/api\//);
   const app = await (await fetch(`${base}/app.webmanifest`)).json();
