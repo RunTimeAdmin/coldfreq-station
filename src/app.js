@@ -62,7 +62,7 @@ let namesAt = 0;       // when to ask for them again, by performance.now()
 let contacts = [];     // [{ name, sign, code, key, nick, daily }], where code is a key made from a code word, key is their public key, nick is their vanity name and daily says they've had a daily key, all optional
 let erased = []; // [{ slot, id }], kept for good. Anyone who recorded a broadcast can send it again after the station forgets it.
 let erasedIds = new Set(), erasedFrom = erased; // the same ids, for looking up
-let onAir = null;      // { slot, groups, mine, silent, raw }, where mine means the one read aloud and silent means another in the same slot
+let onAir = null;      // { slot, groups, mine, silent, raw, count }, where mine means the one read aloud and silent means another in the same slot
 let listening = false;
 let paused = false;    // we're tuned in, but the device stopped the sound
 let soundSlot = 0;
@@ -352,7 +352,7 @@ async function update() {
           rested = performance.now();
         }
         last = Math.max(last, slot);
-        if (slot > slotNow() - LOG_ROWS - 1) recent.set(slot, { groups: c.groups(packets[0]), mine: mine[0], silent: mine.slice(1).some(Boolean), raw: packets[0] });
+        if (slot > slotNow() - LOG_ROWS - 1) recent.set(slot, { groups: c.groups(packets[0]), mine: mine[0], silent: mine.slice(1).some(Boolean), raw: packets[0], count: packets.length });
       }
       if (!batch.length || last >= slotNow() || rescan !== null) break;
     }
@@ -360,7 +360,7 @@ async function update() {
     lost = false;
     for (const slot of recent.keys()) if (slot < slotNow() - LOG_ROWS) recent.delete(slot);
     const slot = slotNow();
-    if (recent.has(slot) && onAir?.slot !== slot) { onAir = { slot, ...recent.get(slot) }; drawDigits(); drawWire(onAir.raw, `SLOT #${slot}`); sound(); }
+    if (recent.has(slot) && onAir?.slot !== slot) { onAir = { slot, ...recent.get(slot) }; drawDigits(); drawWire(onAir.raw, `SLOT #${slot}`); $('scan-stat').textContent = `${onAir.count} PKTS / SLOT`; sound(); }
     await Promise.allSettled([checkPuzzle(), checkExercise()]); // both done before the drawing and saving below
   } catch {
     lost = true;
