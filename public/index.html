@@ -364,42 +364,49 @@
           <button id="invite-short" type="button">Copy short link</button>
           <button id="qr" type="button" aria-expanded="false" aria-controls="qr-box">Show QR code</button>
           <button id="lock-now" type="button">Lock now</button>
-          <button id="chime" type="button" hidden>Mute the freq sound</button>
-          <button id="alerts" type="button" hidden>Alert me to freqs</button>
-          <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
-          <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
-          <button id="save-backup" type="button">Save backup file</button>
-          <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
-          <button id="passkey" type="button" aria-expanded="false" aria-controls="passkey-box" hidden>Use Face ID or fingerprint</button>
-          <button id="burn" class="danger" type="button">Delete</button>
         </div>
         <div id="qr-box" hidden>
           <canvas id="qr-code" role="img" aria-label="QR code for the link below"></canvas>
           <p id="qr-link" class="mono"></p>
           <p class="hint">Scan it with a phone camera to write to you. It holds this link and nothing else.</p>
         </div>
-        <div id="backup-box" hidden>
-          <p id="backup-key" class="mono key"></p>
-          <p class="hint">Anyone with this key can read your messages. If you lose it, nobody can get it back.</p>
-        </div>
-        <div id="passkey-box" hidden>
-          <p>Unlock with your face or fingerprint on this device. Your passphrase still works. Keep it, and keep your recovery key: if the device loses this, they're the only way back in.</p>
-          <ul class="hint">
-            <li>Anyone whose face or finger is set up on this device can open your call sign, and usually anyone who knows its PIN or password. They could read your freqs and copy your recovery key.</li>
-            <li>A ColdFreq entry shows up in your device's passwords and may sync to your other devices. It can't open anything without what's saved in this browser.</li>
-          </ul>
-          <button id="passkey-button" class="primary" type="button">Turn it on</button>
-        </div>
-        <form id="change" hidden>
-          <label for="old-pass">Current passphrase</label>
-          <input id="old-pass" type="password" autocomplete="current-password" required>
-          <label for="new-pass">New passphrase, 12 characters or more</label>
-          <input id="new-pass" type="password" autocomplete="new-password" required>
-          <label for="new-pass-again">Type the new one again</label>
-          <input id="new-pass-again" type="password" autocomplete="new-password" required>
-          <p class="hint">Your call sign, contacts and messages stay the same. If someone already copied your data from this device, the old passphrase still opens their copy. Get a new call sign if you think that happened.</p>
-          <button id="change-button" class="primary" type="submit">Change it</button>
-        </form>
+        <details id="settings">
+          <summary>Settings and recovery key</summary>
+          <div class="row">
+            <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
+            <button id="save-backup" type="button">Save backup file</button>
+            <button id="change-pass" type="button" aria-expanded="false" aria-controls="change">Change passphrase</button>
+            <button id="passkey" type="button" aria-expanded="false" aria-controls="passkey-box" hidden>Use Face ID or fingerprint</button>
+            <button id="chime" type="button" hidden>Mute the freq sound</button>
+            <button id="alerts" type="button" hidden>Alert me to freqs</button>
+            <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
+          </div>
+          <div id="backup-box" hidden>
+            <p id="backup-key" class="mono key"></p>
+            <p class="hint">Anyone with this key can read your messages. If you lose it, nobody can get it back.</p>
+          </div>
+          <div id="passkey-box" hidden>
+            <p>Unlock with your face or fingerprint on this device. Your passphrase still works. Keep it, and keep your recovery key: if the device loses this, they're the only way back in.</p>
+            <ul class="hint">
+              <li>Anyone whose face or finger is set up on this device can open your call sign, and usually anyone who knows its PIN or password. They could read your freqs and copy your recovery key.</li>
+              <li>A ColdFreq entry shows up in your device's passwords and may sync to your other devices. It can't open anything without what's saved in this browser.</li>
+            </ul>
+            <button id="passkey-button" class="primary" type="button">Turn it on</button>
+          </div>
+          <form id="change" hidden>
+            <label for="old-pass">Current passphrase</label>
+            <input id="old-pass" type="password" autocomplete="current-password" required>
+            <label for="new-pass">New passphrase, 12 characters or more</label>
+            <input id="new-pass" type="password" autocomplete="new-password" required>
+            <label for="new-pass-again">Type the new one again</label>
+            <input id="new-pass-again" type="password" autocomplete="new-password" required>
+            <p class="hint">Your call sign, contacts and messages stay the same. If someone already copied your data from this device, the old passphrase still opens their copy. Get a new call sign if you think that happened.</p>
+            <button id="change-button" class="primary" type="submit">Change it</button>
+          </form>
+          <div class="row last">
+            <button id="burn" class="danger" type="button">Delete</button>
+          </div>
+        </details>
       </div>
       <div id="names" class="names" hidden>
         <h3>Vanity names</h3>

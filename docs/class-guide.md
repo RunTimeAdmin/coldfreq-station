@@ -22,7 +22,7 @@ While you wait, press **LAB** at the top, then **Inspect live 2,138 B packet**. 
 
 **25 to 38 min: the two-person rule.** Work in threes. One person ticks **Two-person rule**, fills in the other two call signs and sends. Each of the others gets a sealed half. One presses **Copy Half** and shares it in the class chat, and the other pastes it in and presses **Combine & open**. Everyone saw that half go by, so ask why only one person could use it.
 
-**38 to 45 min: talk, then clean up.** On a shared computer, press **Delete** under **Your call sign**.
+**38 to 45 min: talk, then clean up.** On a shared computer, press **Delete** under **Your call sign**, inside **Settings and recovery key**.
 
 ## Questions to ask
 

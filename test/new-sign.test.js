@@ -73,6 +73,12 @@ test('one press gives a call sign that receives, and a passphrase later saves al
   st.queue.push(c.seal(key.publicKey, 'during'));
   await saving;
   assert.equal(page.$('pass').type, 'password');
+  assert.equal(page.$('settings').open, true, 'so the recovery key is in view');
+  page.$('backup').onclick();
+  page.$('settings').open = false;
+  page.$('settings').ontoggle();
+  assert.equal(page.$('backup-box').hidden, true, 'closing it puts the key away');
+  assert.equal(page.$('backup-key').textContent, '');
   assert.equal(page.$('choose').hidden, true);
   assert.match(page.$('sign-note').textContent, /saved/);
   for (const id of SAVED_ONLY.slice(0, 3)) assert.equal(page.$(id).hidden, false, id);

@@ -965,6 +965,7 @@ async function keepSign(pass) {
   $('choose').reset();
   moveFocus($('sign-title'), $('choose'));
   drawKept();
+  $('settings').open = true; // the note asks for the recovery key
   await handing; // so a slow first listing can't write its note over ours
   if (listed || await register()) note('sign-note', `Your call sign is saved. ${KEEP_KEY}`);
 }
@@ -1152,6 +1153,8 @@ $('backup').onclick = () => {
   $('backup').textContent = reveal ? 'Hide recovery key' : 'Show recovery key';
   $('backup').setAttribute('aria-expanded', String(reveal));
 };
+
+$('settings').ontoggle = () => { if (!$('settings').open && !$('backup-box').hidden) $('backup').onclick(); }; // closed means the key is put away
 
 $('save-backup').onclick = () => {
   const url = URL.createObjectURL(new Blob([makeBackup(lock, vaultData())], { type: 'application/json' }));
@@ -1906,6 +1909,7 @@ function begin() {
   if (!plain) return show('no-sign');
   choosePassphrase({ seed: plain, inbox: store.get('inbox') ?? [], erased: store.get('erased') ?? [], from: slotNow() - KEEP, done: `Your call sign is locked now. ${KEEP_KEY}` });
   $('upgrade').hidden = false;
+  $('settings').open = true;
 }
 
 // One tab at a time. Two would overwrite each other's vault, undoing a new passphrase or a delete.
