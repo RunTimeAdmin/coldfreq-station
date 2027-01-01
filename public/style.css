@@ -649,6 +649,21 @@ button.danger:hover {
 
 button:disabled { opacity: .5; cursor: wait; }
 
+/* A link that looks like a button, since it leaves the site. */
+.post-x {
+  display: inline-flex;
+  align-items: center;
+  font: 600 .95rem/1.2 Body, sans-serif;
+  color: var(--ink);
+  background: var(--panel-deep);
+  border: 1px solid var(--bezel-hi);
+  border-radius: 2px;
+  padding: .68rem 1.05rem;
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+.post-x:hover { background: #28313e; border-color: var(--amber); color: #fff; }
+
 button.rocker {
   display: inline-flex;
   align-items: center;

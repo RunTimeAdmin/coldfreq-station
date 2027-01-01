@@ -506,3 +506,23 @@ test('a busy station says so before and after sending, in our words only', async
   assert.match(await send(), /waiting for a slot\. This page/);
   page.close();
 });
+
+test('Post to X opens a post with the share card in it, and the code is not', async () => {
+  const code = '12345', clues = [[code, 5, 0]];
+  const storage = new Map([['ns-puzzle', JSON.stringify({ n: 5, tries: 3, code, secs: 65 })], ['ns-exercise', JSON.stringify({ id: 'EX-01', stage: 1, rewards: ['r'] })]]);
+  const page = await openPage(storage, ({ path }) => {
+    if (path === '/api/broadcasts') return { body: new Uint8Array(0) };
+    if (path === '/api/puzzle') return { body: JSON.stringify({ n: 5, clues, box: sealNote(code, clues, 'note') }) };
+    if (path === '/api/exercise') return { body: JSON.stringify({ ...exercises[0], roster: [] }) };
+    return { status: 204 };
+  });
+  await until(() => !page.$('puzzle').hidden && !page.$('exercise').hidden);
+  page.$('lock-post').onclick();
+  page.$('ex-post').onclick();
+  const [lock, exercise] = ['lock-post', 'ex-post'].map((id) => new URL(page.$(id).href));
+  page.close();
+  for (const url of [lock, exercise]) assert.equal(url.origin + url.pathname, 'https://x.com/intent/post');
+  assert.match(lock.searchParams.get('text'), /^COLDFREQ · LOCK #5\n.*Open on try 3.*\nhttps:\/\/station\.test$/);
+  assert.ok(!lock.search.includes(code));
+  assert.match(exercise.searchParams.get('text'), /^COLDFREQ · EX-01 \(Drill 1\)\n.*\nhttps:\/\/station\.test$/);
+});
