@@ -412,10 +412,10 @@ test('the out of space note goes away once saving works, and a missed day ends t
   page.$('unlock-pass').value = PASS;
   await page.$('unlock').submit();
   storage.full = (k) => k === 'ns-vault';
-  page.$('inbox').children[0].children[2].onclick();
+  page.$('inbox').children[0].children[2].children[0].onclick();
   assert.match(page.$('sign-note').textContent, /out of space/);
   storage.full = null;
-  page.$('inbox').children[0].children[2].onclick();
+  page.$('inbox').children[0].children[2].children[0].onclick();
   assert.equal(page.$('sign-note').textContent, '');
   page.close();
 });
@@ -583,4 +583,50 @@ test('with only people I know on, a freq from anyone else waits in its own pile,
     assert.match(page.$('only-known').textContent, /everyone/, 'still on after a reload');
     page.close();
   } finally { delete globalThis.Notification; }
+});
+
+test('blocking a proven sender erases what they send next, keeps the rest, and can be undone', async (t) => {
+  speaker(t);
+  const ann = c.callSign(c.keysFromSeed(c.newSeed()).publicKey);
+  const code = '07'.repeat(32);
+  const { me, storage } = await account([{ slot: 5, id: 'a', text: 'old from Ann', from: ann }, { slot: 4, id: 'b', text: 'a stranger' }], [{ name: 'Ann', sign: ann, code }]);
+  let ahead = 0; // the station's clock moves on before each freq, so it airs after whatever was pressed
+  let onAir = null;
+  const send = (packet) => { ahead += 3 * SLOT; const slot = Math.floor((Date.now() + ahead) / SLOT) - 1; onAir = { slot, packet: packet(slot) }; };
+  const station = ({ path, since }) => {
+    const time = Date.now() + ahead;
+    if (path !== '/api/broadcasts') return { status: 204, time };
+    return { time, body: onAir && since < onAir.slot ? packSlot(onAir.slot, [onAir.packet]) : new Uint8Array(0) };
+  };
+  const fromAnn = (text) => (slot) => c.seal(me.publicKey, text, (body) => prove(Buffer.from(code, 'hex'), ann, c.callSign(me.publicKey), slot, body));
+  const texts = () => page.$('inbox').children.map((li) => li.children[1].textContent);
+  const buttons = (i) => page.$('inbox').children[i].children[2].children;
+  const unlock = async () => { page.$('unlock-pass').value = PASS; await page.$('unlock').submit(); };
+  const saved = async () => (await openVault(PASS, JSON.parse(storage.get('ns-vault')))).data;
+  let page = await openPage(storage, station);
+  await unlock();
+  page.click();
+  assert.equal(buttons(1).length, 1, 'nothing to block on one that proves nothing');
+  assert.equal(buttons(0)[1].textContent, 'Block');
+  buttons(0)[1].onclick();
+  assert.equal(buttons(0)[1].textContent, 'Unblock');
+  assert.match(page.$('blocked').textContent, new RegExp(`Ann, ${ann}`));
+  const before = storage.get('ns-vault');
+  send(fromAnn('again'));
+  await until(() => storage.get('ns-vault') !== before);
+  assert.deepEqual(texts(), ['old from Ann', 'a stranger']);
+  assert.equal(tones, 0);
+  const { inbox, erased } = await saved();
+  assert.deepEqual([inbox.length, erased.length], [2, 1]);
+  send(() => c.seal(me.publicKey, 'hello'));
+  await until(() => texts().includes('hello'));
+  page.close();
+  page = await openPage(storage, station);
+  await unlock();
+  assert.equal(page.$('blocked-box').hidden, false, 'still blocked after a reload');
+  page.$('blocked').children[0].children[1].onclick();
+  assert.equal(page.$('blocked-box').hidden, true);
+  send(fromAnn('back again'));
+  await until(() => texts().includes('back again'));
+  page.close();
 });

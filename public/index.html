@@ -299,7 +299,7 @@
           <p class="hint">Scan it with a phone camera to write to you. It holds this link and nothing else.</p>
         </div>
         <details id="settings">
-          <summary>Settings and recovery key</summary>
+          <summary id="settings-title">Settings and recovery key</summary>
           <div class="row">
             <button id="backup" type="button" aria-expanded="false" aria-controls="backup-box">Show recovery key</button>
             <button id="save-backup" type="button">Save backup file</button>
@@ -309,6 +309,10 @@
             <button id="chime" type="button" hidden>Mute the freq sound</button>
             <button id="alerts" type="button" hidden>Alert me to freqs</button>
             <button id="away" type="button" hidden>Keep alerts on with the tab closed</button>
+          </div>
+          <div id="blocked-box" hidden>
+            <p>Blocked call signs</p>
+            <ul id="blocked"></ul>
           </div>
           <div id="backup-box" hidden>
             <p id="backup-key" class="mono key"></p>

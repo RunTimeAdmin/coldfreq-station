@@ -82,6 +82,20 @@ test('with only people I know on, a name counts once its owner is a contact, and
   }
 });
 
+test('a blocked name stays blocked by its call sign, whatever name it has', async () => {
+  const storage = browser();
+  const blocked = [{ sign: owl.sign, name: 'NIGHTOWL', since: slotNow() - 10 }];
+  storage.set('ns-vault', JSON.stringify(closeVault(lock, { seed: seedText(me.seed), inbox: [], erased: [], contacts: [], blocked })));
+  const before = storage.get('ns-vault');
+  const page = await openPage(storage, station(() => [{ name: 'OTHER', key: owl.publicKey }], signed(owl)));
+  await unlock(page);
+  await until(() => storage.get('ns-vault') !== before && Number(storage.get('ns-checked')) >= slotNow() - 1);
+  assert.equal(page.$('inbox').children.length, 0);
+  page.close();
+  const { erased } = (await openVault(PASS, JSON.parse(storage.get('ns-vault')))).data;
+  assert.equal(erased.length, 1);
+});
+
 test('visitors are told about names before they have a call sign, but only on a station that has names', async () => {
   let page = await openPage(new Map(), station(() => []));
   await until(() => !page.$('names').hidden);

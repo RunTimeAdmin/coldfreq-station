@@ -28,6 +28,9 @@ function clean(data) {
   const isText = (x) => typeof x === 'string';
   const isMessage = (m) => Number.isSafeInteger(m?.slot) && m.slot >= 0 && m.slot < 2 ** 32 && isText(m.id);
   const names = new Set(), signs = new Set();
+  const blocked = (Array.isArray(data.blocked) ? data.blocked : []) // older files have none
+    .filter((x) => isText(x?.name) && isText(x.sign) && normalizeCallSign(x.sign) === x.sign && Number.isSafeInteger(x.since))
+    .map(({ sign, name, since }) => ({ sign, name, since }));
   return {
     seed: data.seed,
     inbox: data.inbox.filter((m) => isMessage(m) && isText(m.text)).map(({ slot, id, text, words, locked, from, by, nick }) => ({
@@ -43,6 +46,7 @@ function clean(data) {
       signs.add(x.sign);
       return [{ name: x.name, sign: x.sign, ...(/^[0-9a-f]{64}$/.test(x.code) && { code: x.code }), ...(belongs(x.key, x.sign) && { key: x.key }), ...(isText(x.nick) && cleanName(x.nick) === x.nick && { nick: x.nick }), ...(x.daily === true && { daily: true }) }];
     }),
+    ...(blocked.length && { blocked }),
   };
 }
 
